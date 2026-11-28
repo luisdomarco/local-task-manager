@@ -11,6 +11,7 @@ import { codeLanguage } from './filetree.js';
 import { highlight } from './highlight.js';
 import { mdEditor } from './mdeditor.js';
 import { pref, setPref } from './prefs.js';
+import { paintSaveDot, saveDot } from './savestate.js';
 import { toast } from './state.js';
 import { h, icon, loadingLine, renderMarkdown, seg } from './ui.js';
 
@@ -70,13 +71,13 @@ export function agentFile({ dir, cmd, path = '', onSaved = () => {} }) {
     const mde = mdEditor({
       value: file.text, minHeight: '360px', label: file.path, fk: 'agent-file', placeholder: '', preview: md,
       markdown: md, highlight: md ? 'markdown' : codeLanguage(file.path), wrap: true, onEscape: done,
-      onInput: (v) => { draft = v; status('● unsaved'); clearTimeout(timer); timer = setTimeout(flush, AUTOSAVE_MS); },
+      onInput: (v) => { draft = v; status('unsaved'); clearTimeout(timer); timer = setTimeout(flush, AUTOSAVE_MS); },
     });
     mde.on('blur', () => { flush(); });
     mde.on('keydown', (e) => {
       if ((e.metaKey || e.ctrlKey) && (e.key === 's' || e.key === 'Enter')) { e.preventDefault(); e.stopPropagation(); done(); }
     });
-    const st = h('span', { class: 'muted small' }, '');
+    const st = saveDot();
     const notice = h('div', {});
     const wrap = h('div', { class: 'files-edit agents-file-edit' }, notice, mde.el, h('div', { class: 'body-actions' },
       h('span', { class: 'muted small' }, 'Saves as you type · ⌘↵ to finish · Esc leaves the editor'), st,
@@ -85,7 +86,7 @@ export function agentFile({ dir, cmd, path = '', onSaved = () => {} }) {
     requestAnimationFrame(() => mde.focus({ preventScroll: true }));
     return wrap;
   }
-  const status = (text) => { if (ed) ed.status.textContent = text; };
+  const status = (state, why) => { if (ed) paintSaveDot(ed.status, state, why); }; // savestate.js: a dot, its words in its title
 
   /** Saves what is typed; → true when nothing is left unsaved. */
   async function flush(force = false) {
@@ -93,19 +94,19 @@ export function agentFile({ dir, cmd, path = '', onSaved = () => {} }) {
     if (saving) await saving;
     if (draft === null || draft === file.text || (conflict && !force)) return draft === null || draft === file.text;
     const text = draft;
-    status('Saving…');
+    status('saving');
     saving = api.agentFileSave(dir, cmd, path, text, file.rev).then((out) => {
       file = out;
       if (draft === text) draft = null;
       conflict = false;
       ed?.notice.replaceChildren();
-      status('Saved');
+      status('saved');
       onSaved(out);
       return true;
     }, (e) => {
       if (e.status === 409 && e.data?.rev) { askOnConflict(e.data.rev); return false; }
-      if (e.status === 409 || e.status === 400) { status('● not saved'); toast(e.message, true); return false; }
-      status('');
+      if (e.status === 409 || e.status === 400) { status('failed', e.message); toast(e.message, true); return false; }
+      status('failed', e.message);
       toast(e.message, true);
       return false;
     }).finally(() => { saving = null; });
@@ -115,7 +116,7 @@ export function agentFile({ dir, cmd, path = '', onSaved = () => {} }) {
   /** Changed on disk while being edited: read it again (what is typed is dropped), or keep what is typed (over it). */
   function askOnConflict(rev) {
     conflict = true;
-    status('');
+    status('unsaved', 'it changed on disk');
     ed?.notice.replaceChildren(h('div', { class: 'body-conflict', role: 'alert' },
       h('span', {}, 'This file changed on disk while you were editing it (an editor, or an agent).'),
       h('button', { class: 'btn small', type: 'button', onmousedown: (e) => e.preventDefault(),

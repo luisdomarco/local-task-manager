@@ -826,6 +826,12 @@ more buttons beside it; what is done with the file goes in that menu. The readin
   puts back the same thing in its place (`deleteItem`, `deleteComment`, `unlogWork`, `removeAttachment` in
   `state.js`). A confirmation is for what cannot be undone.
 - Errors: `toast(message, true)`; inline warnings `small warn`.
+- An editor's save state is a **dot**, never a word (`savestate.js`: `saveDot(state, why)` makes a `span.save-dot`,
+  `paintSaveDot(el, state, why)` repaints it). Grey (`--muted-foreground`) while what is typed is not saved yet
+  (`unsaved`, `saving`, `failed`), green (`--st-done-dot`) once it is (`saved`); the words (*Saved*, *Not saved —
+  retrying in 4s*) are its `title` and `aria-label`. With nothing to say it is `visibility: hidden`, never removed,
+  so showing it moves nothing. The description (`mdblock.js`), a Docs file (`views/files.js`) and an agent's file
+  (`agentfile.js`) share it; a new editor that saves as you type uses it too.
 - A notice that something keeps working but should change (a vault of a legacy structure): the On hold tint
   (`--st-onhold-bg`, its icon in `--st-onhold-fg`), as `vault-legacy` in Settings and the quiet `vault-legacy-hint`
   link under the vault selector. The destructive tint (`vault-match`) is only for what is blocked.

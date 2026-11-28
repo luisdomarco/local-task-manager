@@ -8,6 +8,8 @@ import { lfOffset } from './livemd.js';
 import { mdEditor } from './mdeditor.js';
 import { isPhone, isTouch } from './phone.js';
 import { pref, setPref } from './prefs.js';
+import { paintSaveDot, saveDot } from './savestate.js';
+import { seeMoreShown } from './seemore.js';
 import { toast } from './state.js';
 import { foldHead, h, icon, renderMarkdown } from './ui.js';
 import { docsReady, linkPaths, linkRefs, linkVault } from './vaultlinks.js';
@@ -48,7 +50,7 @@ function scrollerOf(el) {
 /**
  * A markdown text block: rendered in a bordered box that opens the editor on click (with
  * Markdown / Both / View and Done — or a click outside it), long text clipped behind "See more". What you type saves
- * itself AUTOSAVE_MS after you stop (and on blur); the title row says Saving… / Saved. The
+ * itself AUTOSAVE_MS after you stop (and on blur); the title row's dot says whether it is saved. The
  * item's description and an activity's resolution are two instances of it.
  *   configure({ label, emptyText, placeholder, title })  what to call it, set per item (title: the item's, for full screen)
  *   write(text) → Promise<string>                 saves a draft, returns the saved text
@@ -115,7 +117,7 @@ export function mdBlock({ fk, minHeight, write, fetchTheirs = null, heading = nu
     blk.flush().then((ok) => { if (ok) { editing = false; setFull(false, false); blk.render(); } });
   };
 
-  const setStatus = (text) => { const s = el.querySelector('.unsaved'); if (s) s.textContent = text; };
+  const setStatus = (state, why) => paintSaveDot(el.querySelector('.save-dot'), state, why); // savestate.js: a dot, its words in its title
   const blk = {
     el,
     configure(next) { cfg = { ...cfg, ...next }; },
@@ -142,20 +144,20 @@ export function mdBlock({ fk, minHeight, write, fetchTheirs = null, heading = nu
       if (inflight) { await inflight; return blk.flush(); }
       if (!blk.hasUnsaved()) { draft = null; return true; }
       const sending = draft;
-      setStatus('Saving…');
+      setStatus('saving');
       inflight = (async () => {
         try {
           saved = await write(sending);
           if (draft === sending) draft = null; // typed more meanwhile: that stays a draft
           changed = false;
           retries = 0;
-          setStatus(blk.hasUnsaved() ? '● unsaved' : 'Saved');
+          setStatus(blk.hasUnsaved() ? 'unsaved' : 'saved');
           return true;
         } catch (e) {
-          if (e.status === 409) { setStatus('● unsaved'); blk.markChanged(); return false; }
+          if (e.status === 409) { setStatus('unsaved', 'it changed on disk'); blk.markChanged(); return false; }
           // Not saved and nothing to choose: keep the draft and try again on our own, without waiting for a keystroke.
           const wait = RETRY_MS[Math.min(retries++, RETRY_MS.length - 1)];
-          setStatus(`● not saved — retrying in ${wait / 1000}s`);
+          setStatus('failed', `retrying in ${wait / 1000}s`);
           clearTimeout(autosave);
           autosave = setTimeout(() => { if (blk.hasUnsaved() && el.isConnected) blk.flush(); }, wait);
           return false;
@@ -203,12 +205,11 @@ export function mdBlock({ fk, minHeight, write, fetchTheirs = null, heading = nu
       el.classList.toggle('in-tab', !!cfg.tabbed); // its copy and full-screen buttons over the box's corner (app.css)
       const open = !foldKey || pref(`${foldKey}.open`, true) !== false;
       const title = cfg.tabbed ? [] : heading ? heading() : [icon('text', 15), cfg.label];
-      // Saving… / Saved / ● unsaved: in the title row, or — while editing a block whose copy and full-screen buttons
-      // sit over its corner (a tab's) — at the end of the editor's toolbar, so a long one (● not saved — retrying in 8s)
-      // wraps with the toolbar instead of running over its buttons. Not on a phone, whose toolbar scrolls sideways: there
-      // the title row is a row of its own above it.
+      // The save state, a dot (savestate.js): in the title row, or — while editing a block whose copy and full-screen
+      // buttons sit over its corner (a tab's) — at the end of the editor's toolbar. Not on a phone, whose toolbar scrolls
+      // sideways: there the title row is a row of its own above it.
       const inBar = editing && !!cfg.tabbed && !isPhone();
-      const status = h('span', { class: 'muted unsaved small' }, blk.hasUnsaved() ? '● unsaved' : '');
+      const status = saveDot(blk.hasUnsaved() ? 'unsaved' : '');
       const toggle = h('div', { class: 'body-tabs' },
         h('h4', {}, ...(foldKey ? [foldHead({
           open, class: 'body-fold', what: `the ${cfg.label.toLowerCase()}`,
@@ -245,7 +246,7 @@ export function mdBlock({ fk, minHeight, write, fetchTheirs = null, heading = nu
           onEscape: () => done(),
           onInput: (v) => {
             draft = v;
-            setStatus('● unsaved');
+            setStatus('unsaved');
             clearTimeout(autosave);
             autosave = setTimeout(() => blk.flush(), AUTOSAVE_MS); // a 409 here shows the Reload / Keep mine choice
           },
@@ -310,10 +311,12 @@ export function mdBlock({ fk, minHeight, write, fetchTheirs = null, heading = nu
       } });
       el.replaceChildren(fullHead, toggle, ...(notice ? [notice] : []), wrap, more);
       // Measured whenever the text gets a size, not once on the next frame: drawn in a tab not shown yet or a page not
-      // yet in the window it measures 0 then, and would stay unclipped. Its own height is the same clipped or not, so
-      // clipping it never measures it again.
+      // yet in the window it measures 0 then, and would stay unclipped. Its own height is the same clipped or not, but
+      // clipping it can take the page's scrollbar away and so make it wider and shorter: seemore.js keeps a band
+      // between showing and hiding, so a text right at the edge settles instead of going round (STY-5320).
+      let tall = false;
       const measure = () => {
-        const tall = content.scrollHeight > CLAMP_PX + 48; // not worth hiding a few lines
+        tall = seeMoreShown(content.scrollHeight, tall, CLAMP_PX);
         wrap.classList.toggle('clamped', tall && !expanded);
         more.textContent = expanded ? 'See less' : 'See more';
         more.hidden = !tall;

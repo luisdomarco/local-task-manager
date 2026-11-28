@@ -59,6 +59,7 @@ export function mount(root) {
     // A link typed or pasted goes in the item's url; a picture pasted, dropped, picked or shared is attached to it.
     quickAddBar({ type: 'inbox' }, { autofocus: true, files: true, value: shared?.text || '', links: shared?.url ? [shared.url] : [], body: shared?.body || '',
       attach: pendingSharedFiles({ onError: (msg) => toast(msg, true) }),
+      onCreated: openItem, // what was just captured opens, to be filled in (SUP-5295); a /task, /note… too
       placeholder: 'Capture anything…  a link, a picture  (/task, /note… to file it straight away)' }),
     list);
   const api = {

@@ -17,6 +17,7 @@ import { mdEditor } from '../mdeditor.js';
 import { openItem } from '../panel.js';
 import { pref, setPref } from '../prefs.js';
 import { propRows } from '../props.js';
+import { paintSaveDot, saveDot } from '../savestate.js';
 import { propKey, propValue } from '../propview.js';
 import { mountBase } from '../baseview.js';
 import { drawioView } from '../drawioview.js';
@@ -382,7 +383,7 @@ export function mountFiles(root, param, { href = filesHref } = {}) {
   };
 
   // ── Edit ──────────────────────────────────────────────────────────────────
-  const setStatus = (t) => { if (ed) ed.status.textContent = t; };
+  const setStatus = (state, why) => { if (ed) paintSaveDot(ed.status, state, why); }; // savestate.js: a dot, its words in its title
   const saved = (out, sending) => {
     text = sending;
     rev = out.rev;
@@ -391,7 +392,7 @@ export function mountFiles(root, param, { href = filesHref } = {}) {
     if (draft === sending) draft = null; // typed more meanwhile: that stays a draft
     conflict = false;
     if (ed) ed.notice.replaceChildren();
-    setStatus(draft === null ? 'Saved' : '● unsaved');
+    setStatus(draft === null ? 'saved' : 'unsaved');
     // An item's file: the app reads it again (its card, its lists); any other: the tree's size and date.
     if (findNode(fileTree(), path)?.item) reload(); else loadFiles();
   };
@@ -401,15 +402,15 @@ export function mountFiles(root, param, { href = filesHref } = {}) {
     if (draft === null || draft === text) { draft = null; return true; }
     if (conflict) return false; // waits for Reload or Keep mine
     const sending = draft;
-    setStatus('Saving…');
+    setStatus('saving');
     inflight = (async () => {
       try {
         saved(await api.saveFile(path, sending, rev), sending);
         return true;
       } catch (e) {
-        if (e.status === 409 && e.data?.rev) { conflict = true; showConflict(); setStatus('● unsaved'); return false; }
-        if (e.status === 400 || e.status === 409) { setStatus('● not saved'); toast(e.message, true); return false; } // it would break the vault, or cannot be saved: the draft stays
-        setStatus(`● not saved (${e.message}) — retrying`);
+        if (e.status === 409 && e.data?.rev) { conflict = true; showConflict(); setStatus('unsaved', 'it changed on disk'); return false; }
+        if (e.status === 400 || e.status === 409) { setStatus('failed', e.message); toast(e.message, true); return false; } // it would break the vault, or cannot be saved: the draft stays
+        setStatus('failed', `${e.message}; retrying`);
         timer = setTimeout(() => { if (unsaved()) flush(); }, 5000);
         return false;
       } finally { inflight = null; }
@@ -427,7 +428,7 @@ export function mountFiles(root, param, { href = filesHref } = {}) {
           text = t; rev = r; draft = null; conflict = false; colored = null;
           ed.notice.replaceChildren();
           ed.mde.set(t);
-          setStatus('Reloaded');
+          setStatus('saved', 'Reloaded from disk');
         } catch (e) { toast(`Could not read it: ${e.message}`, true); }
       } }, 'Reload (drop mine)'),
       h('button', { class: 'btn small primary', onmousedown: (e) => e.preventDefault(), onclick: async () => {
@@ -466,7 +467,7 @@ export function mountFiles(root, param, { href = filesHref } = {}) {
       } : null,
       onInput: (v) => {
         draft = v;
-        setStatus('● unsaved');
+        setStatus('unsaved');
         clearTimeout(timer);
         timer = setTimeout(flush, AUTOSAVE_MS);
       },
@@ -475,7 +476,7 @@ export function mountFiles(root, param, { href = filesHref } = {}) {
     mde.on('keydown', (e) => {
       if ((e.metaKey || e.ctrlKey) && (e.key === 's' || e.key === 'Enter')) { e.preventDefault(); done(); }
     });
-    const status = h('span', { class: 'muted small' }, '');
+    const status = saveDot();
     const notice = h('div', {});
     const wrap = h('div', { class: 'files-edit' }, notice, mde.el, h('div', { class: 'body-actions' },
       h('span', { class: 'muted small' }, `${md ? 'Markdown' : 'Text'} · saves as you type · ⌘↵ to finish · Esc leaves the editor`), status,

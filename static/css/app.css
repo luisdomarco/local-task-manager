@@ -1719,7 +1719,13 @@ textarea.title-input { display: block; resize: none; overflow: hidden; font-fami
 .mde-bar .btn.icon { width: 28px; height: 28px; }
 /* Files from the computer dragged over a doc's text (mdeditor.js attach): its frame says they will be taken */
 .mde.mde-drop { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 25%, transparent); }
-.mde-bar > .unsaved { margin-left: 8px; white-space: nowrap; } .mde-bar > .unsaved:empty { display: none; } /* mdblock.js: Saved / ● unsaved, last in the bar while editing a tab's description */
+.mde-bar > .save-dot { margin-left: 8px; } /* mdblock.js: last in the bar while editing a tab's description */
+/* An editor's save state (savestate.js, STY-5319): a dot alone, its words in its title. Grey until saved, green once it
+   is; with nothing to say it keeps its place unseen, so showing it moves nothing. */
+.save-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; vertical-align: middle;
+  background: var(--muted-foreground); opacity: .55; transition: background-color .2s, opacity .2s; }
+.save-dot[data-state="saved"] { background: var(--st-done-dot); opacity: 1; }
+.save-dot[data-state="none"] { visibility: hidden; }
 .mde-swatches { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; padding: 4px 8px 6px; }
 .mde-swatch { width: 24px; height: 24px; border-radius: var(--radius-sm); border: 1px solid var(--border); padding: 0; cursor: pointer; font-weight: 700; font-size: var(--fs-sm); background: var(--card); color: var(--swatch); }
 .mde-swatch.highlight { background: var(--swatch); }
