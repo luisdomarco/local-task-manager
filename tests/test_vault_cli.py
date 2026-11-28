@@ -415,6 +415,59 @@ class WriteCommandsTest(SampleCopy):
         self.cli('set', 'STY-5', 'priority=P1')
         self.assertEqual(self.cli_json('set', 'STY-5', 'priority=P3', '--rev', rev, code=1)['status'], 409)
 
+    def vault_files(self):
+        """Every file of the vault but the app's own folder (its index and lock change on a read): path → bytes."""
+        files = {}
+        for top, dirs, names in os.walk(self.root):
+            dirs[:] = [d for d in dirs if d != META_DIR]
+            for n in names:
+                with open(os.path.join(top, n), 'rb') as f:
+                    files[os.path.relpath(os.path.join(top, n), self.root)] = f.read()
+        return files
+
+    def test_every_write_that_takes_a_rev_refuses_a_stale_one_and_writes_nothing(self):
+        """SUP-5316: only `set` took --rev; a move, a link, an attachment or a delete made from what an agent read
+        a while ago went through over whatever had changed since."""
+        pic = os.path.join(self.tmp, 'shot.png')
+        with open(pic, 'wb') as f:
+            f.write(b'\x89PNG fake')
+        kept = self.cli_json('attach', 'STY-5', pic)['fields']['attachments'][-1]
+        self.cli('link', 'STY-5', 'relates', 'STY-8')
+        stale = self.cli_json('show', 'STY-5')['rev']
+        self.cli('set', 'STY-5', 'priority=P3')  # someone else's write, after the read
+        before = self.vault_files()
+        for argv in (('move', 'STY-5', 'Review'), ('link', 'STY-5', 'relates', 'STY-6'), ('unlink', 'STY-5', 'STY-8'),
+                     ('attach', 'STY-5', pic), ('detach', 'STY-5', kept), ('delete', 'STY-5')):
+            out = self.cli_json(*argv, '--rev', stale, code=1)
+            self.assertEqual(out['status'], 409, argv)
+            self.assertIn('changed on disk', out['error'], argv)
+            self.assertEqual(self.vault_files(), before, f'{argv[0]} wrote with a stale rev')
+        # With the rev as it is now, each goes through: the guard refuses the stale one, not the write.
+        rev = lambda: self.cli_json('show', 'STY-5')['rev']  # noqa: E731
+        self.cli('link', 'STY-5', 'relates', 'STY-6', '--rev', rev())
+        self.cli('unlink', 'STY-5', 'STY-8', '--rev', rev())
+        two = self.cli_json('attach', 'STY-5', pic, pic, '--rev', rev())['fields']['attachments']  # the 2nd follows the 1st
+        self.cli('detach', 'STY-5', two[-1], '--rev', rev())
+        self.cli('move', 'STY-5', 'Review', '--rev', rev())
+        self.assertTrue(self.cli_json('delete', 'STY-5', '--rev', rev())['trashed'])
+        self.assertTrue(self.store().check()['ok'])
+
+    def test_convert_turns_an_inbox_item_into_a_ticket_in_its_first_status(self):
+        """SUP-5311: an agent outside this repo had no way to convert an inbox item but the app's page."""
+        inb = self.cli_json('new', 'inbox', 'Checkout times out on Safari', '--body', 'Seen twice on an iPad.')['ref']
+        self.assertIn('only an inbox item converts', self.cli('convert', 'STY-5', 'support', code=1))
+        self.assertIn("no type 'nope'", self.cli('convert', inb, 'nope', code=1))
+        self.assertIn('item not found: NOPE-1', self.cli('convert', inb, 'support', '--set', 'project=ACME',
+                                                         '--set', 'related_to=NOPE-1', code=1))
+        self.assertEqual(self.store().find(inb)['type'], 'inbox')  # refused whole: still the inbox it was
+        out = self.cli('convert', inb, 'support', '--set', 'project=ACME')
+        self.assertIn(f'Converted {inb} →', out)
+        sup = self.store().read(inb)  # its old ref still finds it (an alias)
+        self.assertEqual((sup['type'], sup['fields']['status'], sup['fields']['project']), ('support', 'Backlog', 'ACME'))
+        self.assertIn('Seen twice on an iPad.', self.file(sup['path']))
+        self.assertFalse(any(i['type'] == 'inbox' and i['title'] == 'Checkout times out on Safari' for i in self.store().items()))
+        self.assertTrue(self.store().check()['ok'])
+
     def test_move_goes_through_the_gates_an_agent_has(self):
         # a story of an initiative not approved yet (the sample's are all approved by now)
         ini = self.cli_json('new', 'initiative', 'Loyalty points', '--set', 'project=ACME')['ref']

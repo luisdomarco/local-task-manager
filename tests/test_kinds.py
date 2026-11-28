@@ -269,9 +269,59 @@ class KindRulesTest(unittest.TestCase):
         # so asking for one first would make widening impossible.
         self.assertNotIn('story', str(e.exception))
         self.s.update(ini['key'], {'premise': 'verified', 'premise_verified': f'{date.today().isoformat()} @ abc123'})
+        self.s.update(task['key'], {'status': 'Done'})  # an open task would refuse the widening (SUP-5258)
         widened = self.s.update(ini['key'], {'initiative_kind': 'system'}, by='agent')
         self.assertEqual(widened['fields']['initiative_kind'], 'system')
         self.s.create('story', 'Move the servers', {'project': 'MOVE', 'related_to': ini['key']})  # now it may have one
+
+    def _widened_in_work(self):
+        """SUP-5258's cheap path: approved as a `simple` (only its objective asked), widened while in work with the
+        readiness a `simple` was excused from, and so delivering with no story at all."""
+        ini = self._simple_in_todo()
+        self.s.update(ini['key'], {'status': 'InProgress'}, by='agent')
+        self.s.update(ini['key'], {'premise': 'verified', 'premise_verified': f'{date.today().isoformat()} @ abc123'})
+        self.s.update(ini['key'], {'initiative_kind': 'system'}, by='agent')
+        return ini
+
+    def test_an_initiative_that_delivers_does_not_close_with_no_story(self):
+        """Hole 1 of SUP-5258 (ANL-5297, option 1): with zero stories nothing is open below it, so Review and Done
+        used to pass. Now an agent is refused; it stays in work, and the owner still closes it freely."""
+        ini = self._widened_in_work()
+        with self.assertRaises(StoreError) as e:
+            self.s.update(ini['key'], {'status': 'Review'}, by='agent')
+        self.assertIn('closes (Review) with at least one story: it has none', str(e.exception))
+        self.assertEqual(self.s.read(ini['key'])['fields']['status'], 'InProgress')
+        parked = self._widened_in_work()  # put in Review by the owner: Done is still not the agent's to give
+        self.s.update(parked['key'], {'status': 'Review'}, by='owner')
+        with self.assertRaises(StoreError) as e:
+            self.s.update(parked['key'], {'status': 'Done'}, by='agent')
+        self.assertIn('closes (Done) with at least one story', str(e.exception))
+        story = self.s.create('story', 'Move the servers', {'project': 'MOVE', 'related_to': ini['key']})
+        self.s.update(story['key'], {'status': 'Discarded', 'discard_reason': 'done by hand'}, by='owner')
+        self.assertEqual(self.s.update(ini['key'], {'status': 'Review'}, by='agent')['fields']['status'], 'Review')
+        other = self._widened_in_work()
+        self.assertEqual(self.s.update(other['key'], {'status': 'Review'}, by='owner')['fields']['status'], 'Review')
+
+    def test_a_simple_one_closes_with_no_task(self):
+        """The new gate is about what delivers: a `simple` delivers through tasks, and one with none is not refused."""
+        ini = self._simple_in_todo()
+        self.s.update(ini['key'], {'status': 'InProgress'}, by='agent')
+        self.assertEqual(self.s.update(ini['key'], {'status': 'Review'}, by='agent')['fields']['status'], 'Review')
+
+    def test_widening_with_open_tasks_is_refused_naming_them(self):
+        """Hole 2 of SUP-5258, the owner's choice of 2026-11-24: widened, its open tasks would stop starting it and
+        stop holding its close. An agent is refused, told which; closed tasks do not count; the owner widens freely."""
+        ini = self._simple_in_todo()
+        open_ = self.s.create('task', 'Sign the lease', {'project': 'MOVE', 'related_to': ini['key']})
+        done = self.s.create('task', 'Pick the office', {'project': 'MOVE', 'related_to': ini['key']})
+        self.s.update(done['key'], {'status': 'Done'})
+        self.s.update(ini['key'], {'premise': 'verified', 'premise_verified': f'{date.today().isoformat()} @ abc123'})
+        with self.assertRaises(StoreError) as e:
+            self.s.update(ini['key'], {'initiative_kind': 'system'}, by='agent')
+        self.assertIn(open_['ref'], str(e.exception))
+        self.assertNotIn(done['ref'], str(e.exception))
+        self.assertEqual(self.s.read(ini['key'])['fields']['initiative_kind'], 'simple')
+        self.assertEqual(self.s.update(ini['key'], {'initiative_kind': 'system'}, by='owner')['fields']['initiative_kind'], 'system')
 
     def test_the_kind_of_an_initiative_matches_its_project_by_project_key(self):
         """The rules that run after a write have no resolver, so they look the project up in the items themselves —

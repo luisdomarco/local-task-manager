@@ -5,18 +5,17 @@ knows (the vault's name in this app, its path here, whether it is the default) s
 It holds `disabled_types` (Settings → Vaults → Item types), `disabled_features` and `enabled_features`
 (→ Features: FEATURES below) and `reminders` (Settings → Reminders: the default every item without reminders of its
 own follows, tm/reminders.py) — and `me`, which of its contacts you are (Contacts → You), so a list can show what has
-been handed to you. A feature is on unless the vault turned it off, so one list is enough — except for a
-feature that starts off (`default_off`), where absence means off and the vault names it in `enabled_features` to have
-it. The
-file is read on its own, with no Store, because
-config.json is loaded before any store is opened; it is written only through Store.save_vault_settings (the vault's
-lock, atomic)."""
+been handed to you — and `workflow_guide` (Settings → Vaults → Workflow guide): where the owner keeps how work
+is run in this vault, which its guide for agents points to (tm/agentsmd.py). A feature is on unless the vault turned
+it off, so one list is enough — except for a feature that starts off (`default_off`), where absence means off and the
+vault names it in `enabled_features` to have it. The file is read on its own, with no Store, because config.json is
+loaded before any store is opened; it is written only through Store.save_vault_settings (the vault's lock, atomic)."""
 import json
 import os
 
 DIR = '.task-manager'
 FILE = 'settings.json'
-KEYS = ('disabled_types', 'disabled_features', 'enabled_features', 'reminders', 'me')  # what the file may hold; anything else in it is kept as it is, never read
+KEYS = ('disabled_types', 'disabled_features', 'enabled_features', 'reminders', 'me', 'workflow_guide')  # what the file may hold; anything else in it is kept as it is, never read
 
 # What a vault may turn off as a whole (Settings → Vaults → Features): its id (what features.js has() asks), its name,
 # what it hides, and the item types that go with it (turned off with it, as Item types turns them off). With
@@ -55,6 +54,7 @@ FEATURES = (
               'sessions and agent runs no longer tell you when you look elsewhere (the toast on the page stays)'},
 )
 FEATURE_IDS = tuple(f['id'] for f in FEATURES)
+WORKFLOW_GUIDE_MAX = 300  # one line of the guide for agents: where the workflow is written, not the workflow
 # The features that start off: for these, and only these, `enabled_features` is what turns them on.
 DEFAULT_OFF = tuple(f['id'] for f in FEATURES if f.get('default_off'))
 

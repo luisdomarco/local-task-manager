@@ -70,6 +70,31 @@ function agentsToggle(id, status) {
       h('code', {}, 'tools/vault.py'), ', with or without the app open. Written from the vault’s types and projects, and again when they change; your own text in the file is kept. Saved at once.') });
 }
 
+/** Where the owner keeps how work is run in this vault (`workflow_guide`, tm/vaultsettings.py): one line the guide for
+ *  agents opens with (tm/agentsmd.py). Saved when it changes, as the guide's own box: the guide is written again. */
+function workflowGuide(id, status) {
+  const a = status?.agents;
+  if (!a) return null;
+  let saved = a.workflow_guide || '';
+  const input = h('input', { type: 'text', value: saved, maxlength: 300, placeholder: 'Docs/Workflow/00 Index.md',
+    'aria-label': 'Workflow guide',
+    onchange: async (e) => {
+      const text = e.target.value.trim();
+      if (text === saved) return;
+      try {
+        await api.saveVaultSettings({ workflow_guide: text }, id);
+        saved = text;
+        a.workflow_guide = text;
+        toast(text ? 'The guide for agents points to it now' : 'The guide for agents no longer names a workflow');
+      } catch (err) {
+        e.target.value = saved;
+        toast(err.message, true);
+      }
+    } });
+  return propRow('Workflow guide', input, { tag: 'div',
+    help: 'Where what each status means and who moves it is written: a file, a folder, a page. The guide for agents, when it is on, opens by pointing to it; empty, it says nothing. Saved at once.' });
+}
+
 /** A new vault's id, from its name, free among `taken` (the server checks it again): it never changes after. */
 export function newVaultId(name, taken) {
   const base = (name || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 28) || 'vault';
@@ -156,6 +181,7 @@ export function openVaultEditor(vault) {
           onchange: (e) => { isDefault = e.target.checked; } }), 'Open this one when the address names none'),
       { tag: 'div', help: !isNew && c.default_vault === v.id ? 'To change it, make another vault the default.' : null }),
       isNew || !has('agents') ? null : status ? agentsToggle(v.id, status) : propRow('Guide for agents', loadingLine(), { tag: 'div' }),
+      isNew || !has('agents') || !status ? null : workflowGuide(v.id, status),
       isNew || v.missing ? null : reloadRow(v.id)].filter(Boolean)),
       movable.length ? h('details', {}, h('summary', {}, 'Folders for new items'),
         h('p', { class: 'muted small' }, 'Relative to the vault. Every one must exist for the vault to match its structure.'),

@@ -500,9 +500,19 @@ class App:
             if not isinstance(changes['me'], str):
                 raise StoreError(400, 'me must be the name of one of this vault\'s contacts, or "" for none')
             out['me'] = ' '.join(changes['me'].split())
+        if 'workflow_guide' in changes:  # where the owner keeps how work is run here: one line of the guide for agents
+            if not isinstance(changes['workflow_guide'], str):
+                raise StoreError(400, 'workflow_guide must be text: where this vault\'s workflow is written, or "" for none')
+            out['workflow_guide'] = ' '.join(changes['workflow_guide'].split())
+            if len(out['workflow_guide']) > vaultsettings.WORKFLOW_GUIDE_MAX:
+                raise StoreError(400, f'workflow_guide is one line of at most {vaultsettings.WORKFLOW_GUIDE_MAX} characters: '
+                                      'say where the workflow is written, not the workflow')
         if not out:
-            raise StoreError(400, 'nothing to save: send disabled_types, disabled_features, enabled_features, me or reminders')
+            raise StoreError(400, 'nothing to save: send disabled_types, disabled_features, enabled_features, me, '
+                                  'reminders or workflow_guide')
         saved = self.store_for(vault_id).save_vault_settings(out)
+        if 'workflow_guide' in out:
+            self.store_for(vault_id).refresh_agents_md()  # the guide says it at once, if the vault keeps one
         if set(out) - {'reminders'}:  # what the vault shows changed: opened again; its reminders are read at each look
             self._reload_vault(vault_id)
         return {'vault': vault_id, 'settings': saved, 'reminders': reminders.settings_of(saved)}

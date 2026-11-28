@@ -752,7 +752,21 @@ class Store:
                 'docs': [r['path'] for r in self.docs_roots() if r.get('exists')], 'default_texts': self.has_default_texts(),
                 'bases': bases_list, 'bases_count': bases_count, 'boards': self._boards_info(),
                 'comments_folder': self.structure.comments_folder,
-                'agentic': agents_vocabulary() if {'agent', 'entity'} <= set(self.structure.types) else None}
+                'agentic': agents_vocabulary() if {'agent', 'entity'} <= set(self.structure.types) else None,
+                **self._gates_info(), 'workflow_guide': ' '.join(str(own.get('workflow_guide') or '').split())}
+
+    def _gates_info(self):
+        """What the guide says of the structure's gates (codec.transitions, codec.conditions), for the types this vault
+        has on: {transitions: {type: {from: [to…]}}, conditions: [(types, reached, needs)]}. {} when its codec keeps
+        none (the folder-per-type structures): their guide says nothing of gates, as before."""
+        codec = self.structure.codec
+        moves, conds = getattr(codec, 'transitions', None), getattr(codec, 'conditions', None)
+        if not moves:
+            return {}
+        on = self.structure.types
+        return {'transitions': {t: {s: sorted(to) for s, to in moves[t].items()} for t in on if t in moves},
+                'conditions': [(tuple(t for t in ts if t in on), reached, needs) for ts, reached, needs in conds or ()
+                               if any(t in on for t in ts)]}
 
     AGENTS_BASES_MAX = 30  # bases the guide names one by one (it says how many more there are)
 
@@ -789,9 +803,11 @@ class Store:
         return out
 
     def agents_status(self):
-        """Whether this vault keeps its guide for agents (AGENTS.md with the generated block), and its CLAUDE.md."""
+        """Whether this vault keeps its guide for agents (AGENTS.md with the generated block), its CLAUDE.md, and the
+        workflow guide it points to (Settings → Vaults)."""
         return {'on': agentsmd.is_on(self.root), 'file': agentsmd.FILE,
-                'claude': os.path.exists(os.path.join(self.root, agentsmd.CLAUDE_FILE))}
+                'claude': os.path.exists(os.path.join(self.root, agentsmd.CLAUDE_FILE)),
+                'workflow_guide': str(self.vault_settings().get('workflow_guide') or '')}
 
     def _guide_path(self, name):
         """AGENTS.md or CLAUDE.md at the vault's top, or None when it is a link: atomic_write writes through links (an
@@ -1862,6 +1878,17 @@ class Store:
             atomic_write(path, after)
         return len(edits)
 
+    def _unchanged_since(self, it, base_rev):
+        """The lost-update guard of `update`, for the writes that are not one (a relation, an attachment, a delete):
+        with `base_rev` (the file's rev as `show` or read() gave it) a 409 when the item's file changed since. Called
+        inside the write, under its locks, so nothing can change between the look and the write. None: no guard."""
+        if base_rev is None:
+            return
+        st = os.stat(self.abs(it['path']))
+        now = file_rev((st.st_ino, st.st_mtime_ns, st.st_size))
+        if base_rev != now:
+            raise StoreError(409, 'the item changed on disk since you opened it', rev=now)
+
     @writes
     def update(self, key, values=None, body=None, base_rev=None, base_body_rev=None, by='agent'):
         """Patch fields and, when `body` is given, replace the body. `base_body_rev` (the body_rev the
@@ -2483,7 +2510,7 @@ class Store:
         return listed + [i for i, _ in self._field_relations(item, items) if not (i['id'] in seen or seen.add(i['id']))]
 
     @writes
-    def relate(self, key, kind, other_key, by='agent'):
+    def relate(self, key, kind, other_key, by='agent', base_rev=None):
         """Make the item `key` be `kind` to `other_key` (a relation kind of the structure: relates, blocked, precedes…),
         or no longer related with `kind` None, wherever the structure keeps it (relations.relation_writes: the panel's
         relationWrites, so it lands where the app would put it; Projects keeps Blocked by in `depends_on`). Every item
@@ -2494,6 +2521,7 @@ class Store:
             raise StoreError(400, f'unknown relation kind: {kind} (this vault has: {known})')
         with self._lock:
             item, other = self.find(key), self.find(other_key)
+            self._unchanged_since(item, base_rev)
             if item['key'] == other['key']:
                 raise StoreError(400, 'an item cannot be related to itself')
             if not item['id'] or not other['id']:
@@ -2938,7 +2966,7 @@ class Store:
 
     # ── attachments (tm/attachments.py) ─────────────────────────────────────────
     @writes
-    def add_attachment(self, key, filename, data):
+    def add_attachment(self, key, filename, data, base_rev=None):
         """Keep `data` as one of the item's files — Attachments/<its folder>/<name>, "name-2.png" when the name is
         taken — and add it to its `attachments`. → the item."""
         if len(data) > attachments.MAX_BYTES:
@@ -2949,6 +2977,7 @@ class Store:
             raise StoreError(400, str(e)) from None
         with self._lock:
             it = self.find(key)
+            self._unchanged_since(it, base_rev)
             folder = f'{attachments.DIR}/{attachments.owner_folder(it)}'
             os.makedirs(self.abs(folder), exist_ok=True)
             stem, ext = os.path.splitext(name)
@@ -2960,11 +2989,12 @@ class Store:
             return self.update(key, {'attachments': [*(it['fields'].get('attachments') or []), rel]})
 
     @writes
-    def remove_attachment(self, key, path):
+    def remove_attachment(self, key, path, base_rev=None):
         """Take one file off the item: out of its `attachments`, and the file to .task-manager/trash/attachments/
         (never unlinked). → {item, trashed} (trashed: where it went, for restore_attachment; None when it was gone)."""
         with self._lock:
             it = self.find(key)
+            self._unchanged_since(it, base_rev)
             current = list(it['fields'].get('attachments') or [])
             if path not in current:
                 raise StoreError(404, f'{it.get("ref") or it["id"] or it["title"]} has no attachment {path}')
@@ -3861,12 +3891,13 @@ class Store:
             return {'purged': trashed}
 
     @writes
-    def delete(self, key):
+    def delete(self, key, base_rev=None):
         """Move to <root>/.task-manager/trash/ — recoverable, never unlinked. Whatever was related
         to the item (its tasks, notes, activities…) is left with no relation instead of pointing at
         something that no longer exists; the trash remembers which, so a restore can relink them."""
         with self._lock:
             it = self.find(key)
+            self._unchanged_since(it, base_rev)
             if self._owns_folder(it['type']):
                 return self._delete_project(it)
             # Every child, the hidden ones too (a type this vault turned off): none may keep pointing at a deleted item.

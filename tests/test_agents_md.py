@@ -3,7 +3,9 @@ owner's text around it kept byte for byte, on and off from Settings (POST /api/v
 written again when what it says changes — and its commands work as written. On temp copies of the samples only.
 
 The CLI it names is the vault's own shim; that, and how it resolves the app, is tests/test_vault_shim.py (SUP-407)."""
+import contextlib
 import io
+import json
 import os
 import re
 import shutil
@@ -12,10 +14,12 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 import server
-from tm import agentsmd, vaultshim
+from tm import agentsmd, vaultsettings, vaultshim
 from tm.store import Store, StoreError
+from tm.structures.ticketing import rules
 from tools import vault
 from tools.serve_sample import copy_sample
 
@@ -79,6 +83,122 @@ class RenderTest(GuideBase):
         text = agentsmd.render(self.s.agents_info())
         self.assertIn(f'python3 {vaultshim.REL} check', text)
         self.assertNotIn("'", text.split('```bash\n', 1)[1].split('```', 1)[0])
+
+
+class GatesTest(GuideBase):
+    """SUP-5252: the guide gave each type's statuses and none of the moves between them, so an agent met the grammar
+    as an exit 1. It publishes the moves (rules.TRANSITIONS) and what reaching a status takes (rules.CONDITIONS)."""
+
+    def section(self, text, title):
+        return text.split(f'\n{title}\n', 1)[1].split('\n## ', 1)[0]
+
+    def test_each_type_with_a_graph_has_its_moves_and_the_rest_say_they_have_none(self):
+        moves = self.section(agentsmd.render(self.s.agents_info()), '## Moves between statuses')
+        for t, table in rules.TRANSITIONS.items():
+            row = next(ln for ln in moves.splitlines() if ln.startswith(f'| `{t}` |'))
+            for old, to in table.items():
+                self.assertIn(f"{old} → {', '.join(sorted(to))}", row, f'{t} from {old}')
+        # A type with statuses and no graph is not left out: its silence would read as "no rule".
+        free = next(ln for ln in moves.splitlines() if 'any status to any other' in ln)
+        for name, t in self.s.structure.types.items():
+            if t.statuses and name not in rules.TRANSITIONS:
+                self.assertIn(f'`{name}`', free)
+        self.assertIn('The owner moves an item freely.', moves)
+
+    def test_every_condition_is_a_row_and_names_types_and_statuses_the_vault_has(self):
+        text = agentsmd.render(self.s.agents_info())
+        conds = self.section(text, '### Conditions')
+        types = self.s.structure.types
+        for ts, reached, needs in rules.CONDITIONS:
+            self.assertIn(f"| {agentsmd._cell(reached)} | {', '.join(f'`{t}`' for t in ts)} | {agentsmd._cell(needs)} |", conds)
+            for t in ts:
+                self.assertIn(t, types)
+                if reached in types[t].statuses or ' ' not in reached:  # one status: one each of its types has
+                    self.assertIn(reached, types[t].statuses, f'{t} has no status {reached}')
+        # The two gates PR #375 added are said too: a pause names what ends it, a widening waits for its tasks.
+        self.assertIn('`on_hold.resume_when`', conds)
+        self.assertIn('no task of it open', conds)
+
+    def test_a_row_drawn_from_a_gate_s_own_constant_follows_it(self):
+        by = {reached: ts for ts, reached, _ in rules.CONDITIONS}
+        self.assertEqual(set(by['OnHold']), rules.HOLDABLE)
+        discardable = {t for t, m in rules.TRANSITIONS.items() if any('Discarded' in to for to in m.values())}
+        self.assertEqual(set(by['Discarded']), discardable | {'project'})
+        self.assertEqual(next(ts for ts, r, n in rules.CONDITIONS if 'serial' in n), rules.SERIAL)
+
+    def test_a_type_turned_off_leaves_the_moves_and_the_conditions(self):
+        s = Store(self.root, None, 'ticketing', enforce_structure=True, disabled_types=('hotfix',))
+        text = agentsmd.render(s.agents_info())
+        self.assertNotIn('| `hotfix` |', self.section(text, '## Moves between statuses'))
+        self.assertNotIn('rollback_plan', text)
+        self.assertNotIn('`hotfix`', self.section(text, '### Conditions'))
+
+    def test_a_structure_with_no_gates_publishes_none(self):
+        legacy = Store(copy_sample(LEGACY, os.path.join(self.tmp, 'legacy')), None, 'folders', enforce_structure=True)
+        text = agentsmd.render(legacy.agents_info())
+        self.assertNotIn('Moves between statuses', text)
+        self.assertNotIn('(Moves between statuses, below)', text)
+
+
+class CliListTest(GuideBase):
+    """SUP-5315: the guide's commands were typed by hand and fell behind the CLI (`agents` was missing). Every
+    subcommand of vault.parser(), and every flag of it, has to be on its line of the guide."""
+
+    def test_every_subcommand_and_flag_of_the_cli_is_in_the_guide(self):
+        text = agentsmd.render(self.s.agents_info())
+        block = text.split('```bash\n', 1)[1].split('```', 1)[0]
+        lines = block.splitlines()
+        sub = next(a for a in vault.parser()._actions if a.__class__.__name__ == '_SubParsersAction')
+        common = {'-C', '--vault', '--structure', '--json', '-h', '--help'}
+        for name, p in sub.choices.items():
+            mine = [ln for ln in lines if ln.startswith(f'python3 {vaultshim.REL} {name} ') or ln == f'python3 {vaultshim.REL} {name}']
+            self.assertTrue(mine, f'the guide has no line for `{name}`')
+            for a in p._actions:
+                flags = [o for o in a.option_strings if o.startswith('--') and o not in common]
+                if flags:
+                    # the line of the command, or the comment line under it (find's flags are explained there)
+                    at = lines.index(mine[0])
+                    near = '\n'.join(lines[at:at + 2])
+                    self.assertTrue(any(f in near for f in flags), f'`{name}` {flags[0]} is not on its line')
+        for flag in ('-C <vault>', '--structure <id>', '--json'):  # the ones of every command, said once
+            self.assertIn(flag, text)
+
+
+class WorkflowGuideTest(GuideBase):
+    """SUP-5307: the guide said what the vault allows and never where the owner writes how work is run. It says it
+    when the vault names a place (Settings → Vaults → Workflow guide), and only then: no path is kept in the code."""
+
+    def app(self):
+        cfg = os.path.join(self.tmp, 'config.json')
+        with open(cfg, 'w', encoding='utf-8') as f:
+            json.dump({'root': self.root, 'vaults': [{'id': 'v', 'name': 'V', 'path': self.root, 'structure': 'ticketing'}],
+                       'default_vault': 'v'}, f)
+        patcher = mock.patch.object(server, 'CONFIG_PATH', cfg)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        with contextlib.redirect_stdout(io.StringIO()):
+            return server.App()
+
+    def test_said_only_when_the_vault_names_one(self):
+        self.assertNotIn('How work is run here', agentsmd.render(self.s.agents_info()))
+        self.s.save_vault_settings({'workflow_guide': '`Docs/Workflow/`,\n  `00 Index` first'})
+        text = agentsmd.render(self.s.agents_info())
+        self.assertIn('## How work is run here', text)
+        self.assertIn('written: `Docs/Workflow/`, `00 Index` first.', text)  # one line, whatever was saved
+        self.assertLess(text.index('How work is run here'), text.index('## Read and write it'))
+        self.assertEqual(self.s.agents_status()['workflow_guide'], '`Docs/Workflow/`,\n  `00 Index` first')
+
+    def test_settings_saves_it_and_the_guide_says_it_at_once(self):
+        app = self.app()
+        app.store_for('v').set_agents_md(True)
+        out = app.set_vault_settings('v', {'workflow_guide': '  Docs/Workflow/00 Index.md  '})
+        self.assertEqual(out['settings']['workflow_guide'], 'Docs/Workflow/00 Index.md')
+        self.assertIn('what to leave written: Docs/Workflow/00 Index.md. Read it', self.read('AGENTS.md'))
+        app.set_vault_settings('v', {'workflow_guide': ''})
+        self.assertNotIn('How work is run here', self.read('AGENTS.md'))
+        for bad in (['a list'], 'x' * (vaultsettings.WORKFLOW_GUIDE_MAX + 1)):
+            with self.subTest(bad=str(bad)[:12]), self.assertRaises(StoreError):
+                app.set_vault_settings('v', {'workflow_guide': bad})
 
 
 class FormatsTest(GuideBase):
@@ -184,7 +304,7 @@ class MergeTest(unittest.TestCase):
 class OnOffTest(GuideBase):
     def test_on_writes_both_files_and_the_vault_still_matches_without_a_warning(self):
         status = self.s.set_agents_md(True)
-        self.assertEqual(status, {'on': True, 'file': 'AGENTS.md', 'claude': True})
+        self.assertEqual(status, {'on': True, 'file': 'AGENTS.md', 'claude': True, 'workflow_guide': ''})
         self.assertEqual(self.read('CLAUDE.md'), '@AGENTS.md\n')
         check = self.s.check()
         self.assertTrue(check['ok'])

@@ -7,8 +7,11 @@ of the app that wrote the block: that path answered «which copy ran last» and 
 guide ended up naming a checkout, a worktree or an iPhone bundle (SUP-407). The shim finds the app when it runs.
 
 The generated part sits between two markers; what the owner writes above or below them is never touched. It is made
-from the vault's own structure and projects (Structure.public(), the scan), never from text kept here, so it cannot
-drift from what the app enforces; and it has no date in it, so writing it again with nothing changed changes nothing.
+from the vault's own structure and projects (Structure.public(), the scan), the gates its codec publishes
+(codec.transitions, codec.conditions: SUP-5252) and the vault's own settings (`workflow_guide`: SUP-5307), so it
+cannot drift from what the app enforces. The one part typed here is the CLI's command list, kept readable by hand;
+tests/test_agents_md.py holds it to vault.parser(), every subcommand and flag (SUP-5315: it fell behind once). It has
+no date in it, so writing it again with nothing changed changes nothing.
 CLAUDE.md, which Claude Code reads (not AGENTS.md), gets `@AGENTS.md` when the vault has none of its own.
 
 Pure, but for the few file helpers at the end: the Store writes (Store.set_agents_md, refresh_agents_md).
@@ -54,33 +57,48 @@ def render(info, python='python3'):
              'Every item (a project, an initiative, a story, a task, a note…) is one Markdown file with YAML frontmatter.',
              'The Local Task Manager app, Obsidian and agents all edit these files, so they follow strict rules:',
              'read and write them **with the CLI below**, which keeps every rule the app keeps (where a file goes, its id,',
-             'its links, the allowed statuses and the gates between them). Do not create, rename or move item files by hand.', '',
-             '## Read and write it', '',
+             'its links, the allowed statuses and the gates between them). Do not create, rename or move item files by hand.', '']
+    if info.get('workflow_guide'):
+        # The owner's own pointer (Settings → Vaults → Workflow guide), never a path kept in this code (SUP-5307).
+        lines += ['## How work is run here', '',
+                  f"What each status means, who moves it and what to leave written: {info['workflow_guide']}. Read it before",
+                  'you move an item: this block says what the vault allows, that says how the owner runs it.', '']
+    lines += ['## Read and write it', '',
              f'Run from this folder: `{vaultshim.REL}` is this vault\'s own copy of the CLI, put there by the app, and it',
              'finds the app wherever it is installed. Called from elsewhere by its full path it still works on this vault.',
-             'Output is Markdown; add `--json` for data.', '',
+             'Output is Markdown; add `--json` for data. `-C <vault>` names the vault and `--structure <id>` its structure',
+             '(detected otherwise): both, like `--json`, go with every command.', '',
              '```bash',
              f'{cli} overview                  # projects, items by type and state, what changed last',
-             f'{cli} find <text> [--type T] [--status S] [--project KEY] [--open] [--text]',
-             f'{cli} show <REF>                # fields, every link read from the item, comments, description',
-             f'{cli} graph <REF> --depth 2     # what is around an item',
-             f'{cli} context <REF>             # the item as a prompt',
+             f'{cli} find <text> [--type T] [--status S] [--project KEY] [--open | --closed] [--text] [--limit N] [--fields]',
+             '#   --text searches inside the files; --limit 0 gives every row (50 by default); --fields: every field, with --json',
+             f'{cli} show <REF> [--no-body]    # fields, every link read from the item, comments, description, its rev',
+             f'{cli} graph <REF> [--depth 2] [--kinds K,K]   # what is around an item',
+             f'{cli} context <REF> [--instruction "<text>"]   # the item as a prompt',
              f'{cli} types [<type>]            # the types and what each needs to be created; one type: all its fields',
-             f'{cli} new <type> "<title>" --set project=<KEY> --set related_to=<REF> --body -   # body from stdin',
+             f'{cli} new <type> "<title>" --set project=<KEY> --set related_to=<REF> [--body -] [--attach <file>]   # body from stdin',
              f'{cli} new project "<name>" --set project_key=<KEY>   # 2 to 4 capital letters, fixed once made',
-             f'{cli} set <REF> key=value … [--body -] [--rev <rev from show>]',
-             f'{cli} move <REF> <Status>',
-             f'{cli} link <REF> <kind> <REF>    # unlink <REF> <REF>',
-             f'{cli} comment <REF> "<text>"',
-             f'{cli} attach <REF> <file>…      # detach <REF> <path> takes one off; new … --attach <file> too',
-             f'{cli} delete <REF>              # to the trash; restore <trashed> brings it back, trash lists it',
+             f'{cli} set <REF> key=value … [--body -] [--rev <rev>]',
+             f'{cli} move <REF> <Status> [--rev <rev>]',
+             f'{cli} link <REF> <kind> <REF> [--rev <rev>]',
+             f'{cli} unlink <REF> <REF> [--rev <rev>]',
+             f'{cli} comment <REF> "<text>"    # a file of its own: takes no --rev',
+             f'{cli} attach <REF> <file>… [--name <name>] [--rev <rev>]',
+             f'{cli} detach <REF> <path> [--rev <rev>]   # the file goes to the trash',
+             f'{cli} convert <INB-n> <type> [--set key=value …]   # an inbox item becomes a story, a support…',
+             f'{cli} delete <REF> [--with-items] [--rev <rev>]   # to the trash; a project asks for --with-items',
+             f'{cli} trash                     # what is in the trash, and the line that restores each',
+             f'{cli} restore <trashed>         # back from the trash, its links with it',
              f'{cli} base <path.base> [--view V]   # an index (Obsidian base): its rows',
              f'{cli} board [<name>] [--place <REF>=<column>]   # the custom boards; place a card',
+             f'{cli} agents [--print | --on | --off]   # this guide: print it, write it, take it away',
              f'{cli} check                     # must stay clean after you write',
              '```', '',
+             '- `--rev <rev>` is the `rev` that `show` prints: the write is refused, and nothing written, if the item changed since.',
              '- Name an item by its **ref** (`' + (next((t['example'] for t in types if t['example']), 'STY-1')) + '`), a project by its **key**, a doc by its path.',
              '- Link fields take refs: `--set related_to=<REF>`, `--set depends_on=<REF>,<REF>`.',
-             '- You write as an agent: a status the gates do not allow yet is refused with the reason. Do not work around it;',
+             '- You write as an agent: a status the gates do not allow yet is refused with the reason'
+             + (' (Moves between statuses, below)' if info.get('transitions') else '') + '. Do not work around it;',
              '  tell the owner what is missing.',
              '- A refusal (exit 1) says why on stderr. Nothing is half written.']
     if info.get('default_texts'):
@@ -109,6 +127,7 @@ def render(info, python='python3'):
         links = ', '.join(f"`{k}`" + (f" → {'/'.join(v)}" if v else '') for k, v in t['links']) or '—'
         lines.append(f"| `{t['name']}` {_cell(t['label'])} | {_cell(t['example'] or '—')} | {folder} | {statuses} | "
                      f"{_cell(', '.join(t['parents']) or '—')} | {links} |")
+    lines += _gates_lines(info, types)
     if rk.get('kinds'):
         kept = rk.get('fields') or {}
         lines += ['', '## Relations between items', '',
@@ -138,6 +157,31 @@ def render(info, python='python3'):
               'This block is written again when the vault\'s types or projects change. Put your own notes outside the markers.',
               '', END]
     return '\n'.join(lines) + '\n'
+
+
+def _gates_lines(info, types):
+    """The structure's gates, as an agent meets them (codec.transitions, codec.conditions; SUP-5252): the moves each type
+    allows, a row for those that have statuses and no table (so silence is not read as "no rule"), and what reaching
+    a status takes. Nothing when the structure keeps no gates."""
+    moves = info.get('transitions')
+    if not moves:
+        return []
+    lines = ['', '## Moves between statuses', '',
+             'You write as an agent, so a status changes only along these moves, and only with what Conditions asks.',
+             'The owner moves an item freely.', '', '| Type | From → to |', '|---|---|']
+    for t in types:
+        if t['name'] in moves:
+            table = moves[t['name']]
+            cells = [f"{s} → {', '.join(table[s]) or '—'}" for s in t['statuses'] if s in table]
+            lines.append(f"| `{t['name']}` | {_cell(' · '.join(cells))} |")
+    free = [t['name'] for t in types if t['statuses'] and t['name'] not in moves]
+    if free:
+        lines.append(f"| {', '.join(f'`{n}`' for n in free)} | any status to any other: only Conditions applies |")
+    conds = info.get('conditions') or []
+    if conds:
+        lines += ['', '### Conditions', '', '| Reaching | Of | It takes |', '|---|---|---|']
+        lines += [f"| {_cell(reached)} | {_cell(', '.join(f'`{t}`' for t in ts))} | {_cell(needs)} |" for ts, reached, needs in conds]
+    return lines
 
 
 def _needs(b):

@@ -318,7 +318,11 @@ class RulesTest(TicketingBase):
             self.s.update(sup['id'], {'status': 'Discarded'})  # without a reason
         with self.assertRaises(StoreError):
             self.s.update(sup['id'], {'status': 'OnHold'})  # without why
-        held = self.s.update(sup['id'], {'status': 'OnHold', 'on_hold': {'by': 'me', 'why': 'waiting on CI'}})
+        with self.assertRaises(StoreError) as cm:  # a reason, but nothing that brings it back (SUP-5309)
+            self.s.update(sup['id'], {'status': 'OnHold', 'on_hold': {'by': 'me', 'why': 'waiting on CI'}})
+        self.assertIn('what brings it back', str(cm.exception))
+        self.assertEqual(self.s.read(sup['id'])['fields']['status'], 'Backlog')
+        held = self.s.update(sup['id'], {'status': 'OnHold', 'on_hold': {'by': 'me', 'why': 'waiting on CI', 'resume_when': 'CI is green'}})
         self.assertEqual(held['fields']['status'], 'OnHold')
         gone = self.s.update(sup['id'], {'status': 'Discarded', 'discard_reason': 'not reproducible'})
         self.assertEqual((gone['fields']['disposition'], gone['fields']['resolution']), ('discard', 'discarded'))
@@ -351,7 +355,7 @@ class RulesTest(TicketingBase):
         with self.assertRaises(StoreError) as cm:
             self.s.update(ini['id'], {'status': 'ToDo'})
         self.assertIn('an initiative is ready (ToDo) only with its premise verified', str(cm.exception))
-        held = self.s.update(ini['id'], {'status': 'OnHold', 'on_hold': {'by': 'me', 'why': 'any reason at all'}})
+        held = self.s.update(ini['id'], {'status': 'OnHold', 'on_hold': {'by': 'me', 'why': 'any reason at all', 'resume_when': 'it is unblocked'}})
         self.assertEqual(held['fields']['status'], 'OnHold')  # a pause still asks only for its reason
         for status in ('InProgress', 'ToDo', 'Review'):  # and every way out of it asks what Backlog → ToDo asks
             with self.assertRaises(StoreError) as cm:
@@ -361,7 +365,7 @@ class RulesTest(TicketingBase):
         # The honest path is no harder: once verified and fresh, a pause resumes with no second verification.
         self.s.update(ini['id'], {'premise': 'verified', 'premise_verified': f'{date.today().isoformat()} @ abc123'})
         self.assertEqual(self.s.update(ini['id'], {'status': 'ToDo'})['fields']['status'], 'ToDo')
-        self.s.update(ini['id'], {'status': 'OnHold', 'on_hold': {'by': 'me', 'why': 'waiting on CI'}})
+        self.s.update(ini['id'], {'status': 'OnHold', 'on_hold': {'by': 'me', 'why': 'waiting on CI', 'resume_when': 'it is unblocked'}})
         self.assertEqual(self.s.update(ini['id'], {'status': 'InProgress'})['fields']['status'], 'InProgress')
 
     def test_promote_and_close_with_what_it_became(self):
@@ -545,11 +549,11 @@ class StoryTest(TicketingBase):
         moving the initiative to OnHold was enough for its stories to start under one never approved."""
         ini = self.s.create('initiative', 'Checkout', {'project': 'ECD'})
         story = self.s.create('story', 'Pay', {'project': 'ECD', 'related_to': ini['id'], **READY}, READY_BODY)
-        self.s.update(ini['id'], {'status': 'OnHold', 'on_hold': {'by': 'me', 'why': 'any reason at all'}})
+        self.s.update(ini['id'], {'status': 'OnHold', 'on_hold': {'by': 'me', 'why': 'any reason at all', 'resume_when': 'it is unblocked'}})
         with self.assertRaises(StoreError) as cm:
             self.s.update(story['id'], {'status': 'ToDo'})
         self.assertIn('a story is ready (ToDo) only with its initiative approved (ECD-INI-001 is in OnHold)', str(cm.exception))
-        self.s.update(story['id'], {'status': 'OnHold', 'on_hold': {'by': 'me', 'why': 'its initiative is paused'}})
+        self.s.update(story['id'], {'status': 'OnHold', 'on_hold': {'by': 'me', 'why': 'its initiative is paused', 'resume_when': 'it is unblocked'}})
         for status in ('ToDo', 'InProgress'):  # and not out of its own pause either
             with self.assertRaises(StoreError) as cm:
                 self.s.update(story['id'], {'status': status})
@@ -559,7 +563,7 @@ class StoryTest(TicketingBase):
                                   'status': 'ToDo'})  # approved at last: its story starts
         self.assertEqual(self.s.update(story['id'], {'status': 'ToDo'})['fields']['status'], 'ToDo')
         self.s.update(story['id'], {'status': 'InProgress'})
-        self.s.update(story['id'], {'status': 'OnHold', 'on_hold': {'by': 'me', 'why': 'waiting on review'}})
+        self.s.update(story['id'], {'status': 'OnHold', 'on_hold': {'by': 'me', 'why': 'waiting on review', 'resume_when': 'it is unblocked'}})
         self.assertEqual(self.s.update(story['id'], {'status': 'InProgress'})['fields']['status'], 'InProgress')
 
     def test_the_initiative_follows_its_stories(self):

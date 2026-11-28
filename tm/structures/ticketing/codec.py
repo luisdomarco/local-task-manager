@@ -475,6 +475,10 @@ class TicketingCodec:
     duplicate_of = staticmethod(rules.duplicate_of)
     add_occurrence = staticmethod(rules.add_occurrence)
     actions = {'promote': rules.promote, 'escalate': rules.escalate}
+    # What the vault's guide for agents publishes of them (Store.agents_info): the allowed moves and what reaching a
+    # status takes. Read through getattr, so a structure whose codec has neither publishes nothing of it.
+    transitions = rules.TRANSITIONS
+    conditions = rules.CONDITIONS
 
 
 def fill(text, variables):

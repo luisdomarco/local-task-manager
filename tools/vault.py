@@ -34,21 +34,26 @@ Write (as an agent: the structure's transitions and gates apply)
                                       every type; `types TYPE` says what one needs to be created (a project its key,
                                       `--set project_key=EN`; a plan its parent, `--set related_to=INI-3`…)
     set REF KEY=VALUE… [--body TEXT | --body -] [--rev REV]
-    move REF STATUS
-    link REF KIND REF                 KIND: relates, blocked, blocks, precedes, follows, duplicates, duplicated,
+    move REF STATUS [--rev REV]
+    link REF KIND REF [--rev REV]     KIND: relates, blocked, blocks, precedes, follows, duplicates, duplicated,
                                       copied_to, copied_from (Projects keeps "blocked" in depends_on)
-    unlink REF REF
-    comment REF TEXT                  (TEXT "-" reads it from stdin)
-    attach REF FILE… [--name NAME]    keep files on the item (Attachments/<its folder>/, at most 25 MB each)
-    detach REF PATH                   take one off (PATH as `show` lists it): the file goes to the trash
-    delete REF [--with-items]         to the trash, as the app deletes: whatever hung from it loses the link and a
+    unlink REF REF [--rev REV]
+    comment REF TEXT                  (TEXT "-" reads it from stdin; a comment is a file of its own, so it takes no --rev)
+    attach REF FILE… [--name NAME] [--rev REV]
+                                      keep files on the item (Attachments/<its folder>/, at most 25 MB each)
+    detach REF PATH [--rev REV]       take one off (PATH as `show` lists it): the file goes to the trash
+    convert REF TYPE [--set KEY=VALUE]…
+                                      an inbox item becomes a TYPE (a story, a support…): a new item in the type's
+                                      first status, its text and links carried over, the inbox gone
+    delete REF [--with-items] [--rev REV]
+                                      to the trash, as the app deletes: whatever hung from it loses the link and a
                                       restore gives it back. A project goes with its folder and every item in it, so
                                       it asks for --with-items
     restore TRASHED                   back to where it was deleted from (TRASHED as `delete` or `trash` prints it)
 
 A VALUE is text; `[…]` or `{…}` is JSON, `null`/`true`/`false` too. A link field (related_to, project, plan, origin,
-depends_on…) takes refs: `--set related_to=INI-3`, `--set depends_on=STY-4,STY-9`. --rev (from `show`) refuses the write
-if the file changed since. Exit codes: 0 done, 1 refused or failed (the reason on stderr), 2 a wrong command line.
+depends_on…) takes refs: `--set related_to=INI-3`, `--set depends_on=STY-4,STY-9`. --rev (the `rev` that `show --json`
+gives) refuses the write, and writes nothing, if REF's file changed since. Exit codes: 0 done, 1 refused or failed (the reason on stderr), 2 a wrong command line.
 
 Python stdlib only. It never reads config.json: the vault is the folder it is given.
 """
@@ -559,15 +564,15 @@ def cmd_move(store, args):
     status = next((st for st in statuses if st.casefold() == args.status.casefold()), None)
     if not status:
         raise CliError(f"a {it['type']} has no status '{args.status}' (it has: {', '.join(statuses)})")
-    return written(store, [store.update(it['key'], {'status': status}, by='agent')], 'Moved')
+    return written(store, [store.update(it['key'], {'status': status}, base_rev=args.rev, by='agent')], 'Moved')
 
 
 def cmd_link(store, args):
-    return written(store, store.relate(args.ref, args.kind, args.other, by='agent'), 'Updated')
+    return written(store, store.relate(args.ref, args.kind, args.other, by='agent', base_rev=args.rev), 'Updated')
 
 
 def cmd_unlink(store, args):
-    return written(store, store.relate(args.ref, None, args.other, by='agent'), 'Updated')
+    return written(store, store.relate(args.ref, None, args.other, by='agent', base_rev=args.rev), 'Updated')
 
 
 def cmd_comment(store, args):
@@ -580,17 +585,28 @@ def cmd_attach(store, args):
         raise CliError('--name names one file: attach them one at a time')
     it = store.find(args.ref)
     uploads = [(args.name or os.path.basename(f), read_upload(f)) for f in args.files]
+    rev = args.rev  # the rev the caller read: the first file checks it, the next ones follow this command's own writes
     for name, data in uploads:
-        it = store.add_attachment(it['key'], name, data)
+        it, rev = store.add_attachment(it['key'], name, data, base_rev=rev), None
     kept = (it['fields'].get('attachments') or [])[-len(uploads):]
     return it, [f"Attached to {item_line(it)}:"] + [f'- `{p}`' for p in kept]
 
 
 def cmd_detach(store, args):
     it = store.find(args.ref)
-    out = store.remove_attachment(it['key'], args.path)
+    out = store.remove_attachment(it['key'], args.path, base_rev=args.rev)
     where = f" · the file is in the trash (`{out['trashed']}`)" if out['trashed'] else ' · its file was already gone'
     return out, [f"Took `{args.path}` off {item_line(out['item'])}{where}"]
+
+
+def cmd_convert(store, args):
+    it = store.find(args.ref)
+    if it['type'] != 'inbox':
+        raise CliError(f"{item_line(it)} is a {it['type']}: only an inbox item converts")
+    if args.type not in store.structure.types:
+        raise CliError(f"no type '{args.type}' in this vault (there are: {', '.join(store.structure.types)})")
+    values = parse_values(store, args.type, args.set, creating=True)
+    return written(store, [store.convert(it['key'], args.type, values)], f"Converted {it.get('ref') or it['title']} →")
 
 
 def cmd_delete(store, args):
@@ -603,7 +619,7 @@ def cmd_delete(store, args):
         if held and not args.with_items:
             raise CliError(f'{name} holds {plural(len(held), "item")} in its folder: they go to the trash with it. Add '
                            '--with-items to delete them all, or move them first')
-    out = store.delete(it['key'])
+    out = store.delete(it['key'], base_rev=args.rev)
     lines = [f"Deleted {name} → the trash (`{out['trashed']}`)"]
     if out.get('holds'):
         lines.append(f"With it, {plural(out['holds'], 'item')} of its folder.")
@@ -687,7 +703,8 @@ def cmd_board(store, args):
     return board, lines
 
 
-WRITES = (cmd_new, cmd_set, cmd_move, cmd_link, cmd_unlink, cmd_comment, cmd_attach, cmd_detach, cmd_delete, cmd_restore)
+WRITES = (cmd_new, cmd_set, cmd_move, cmd_link, cmd_unlink, cmd_comment, cmd_attach, cmd_detach, cmd_convert, cmd_delete,
+          cmd_restore)
 
 
 # ── the command line ─────────────────────────────────────────────────────────
@@ -733,15 +750,18 @@ def parser():
         (('--attach',), {'action': 'append', 'metavar': 'FILE', 'help': 'a file to keep on it (repeat for more)'}))
     add('set', cmd_set, 'change fields or the description', (('ref',), {}), (('pairs',), {'nargs': '*', 'metavar': 'KEY=VALUE'}),
         (('--body',), {}), (('--rev',), {}))
-    add('move', cmd_move, 'change the status', (('ref',), {}), (('status',), {}))
-    add('link', cmd_link, 'relate two items', (('ref',), {}), (('kind',), {}), (('other',), {}))
-    add('unlink', cmd_unlink, 'take a relation off', (('ref',), {}), (('other',), {}))
+    rev = (('--rev',), {'help': 'refuse if the file changed since this rev (from show --json)'})
+    add('move', cmd_move, 'change the status', (('ref',), {}), (('status',), {}), rev)
+    add('link', cmd_link, 'relate two items', (('ref',), {}), (('kind',), {}), (('other',), {}), rev)
+    add('unlink', cmd_unlink, 'take a relation off', (('ref',), {}), (('other',), {}), rev)
     add('comment', cmd_comment, 'add a comment', (('ref',), {}), (('text',), {}))
     add('attach', cmd_attach, 'keep files on an item', (('ref',), {}), (('files',), {'nargs': '+', 'metavar': 'FILE'}),
-        (('--name',), {'help': 'the name it is kept as (one file)'}))
-    add('detach', cmd_detach, 'take an attachment off (to the trash)', (('ref',), {}), (('path',), {}))
+        (('--name',), {'help': 'the name it is kept as (one file)'}), rev)
+    add('detach', cmd_detach, 'take an attachment off (to the trash)', (('ref',), {}), (('path',), {}), rev)
+    add('convert', cmd_convert, 'an inbox item becomes another type', (('ref',), {}), (('type',), {}),
+        (('--set',), {'action': 'append', 'metavar': 'KEY=VALUE'}))
     add('delete', cmd_delete, 'to the trash (restore takes it back)', (('ref',), {}),
-        (('--with-items',), {'action': 'store_true', 'help': "a project: with its folder's items"}))
+        (('--with-items',), {'action': 'store_true', 'help': "a project: with its folder's items"}), rev)
     add('restore', cmd_restore, 'back from the trash', (('trashed',), {}))
     return p
 
