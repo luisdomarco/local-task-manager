@@ -2,6 +2,21 @@
 
 All notable changes to this project are written down here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [1.7.0] — 2026-11-28
+
+- What you capture in the Inbox opens at once, ready to fill in.
+- While you edit a description or a doc, its save state is a quiet dot (grey until saved, green once saved) with the words in its tooltip, so the line no longer jumps as you type.
+- A description just past the See more limit no longer flickers between clipped and whole.
+- Settings → Vaults → Workflow guide: one line saying where you keep how work is run in the vault; its guide for agents opens by pointing to it.
+- The vault CLI converts an inbox item into another type: `vault.py convert INB-n TYPE [--set KEY=VALUE]`, as the Inbox's Convert does.
+- The vault CLI's --rev now guards move, link, unlink, attach, detach and delete as well as set: a write made from a stale read is refused and nothing is written.
+- A Projects vault's guide for agents (AGENTS.md) says the moves each type allows and what reaching a status takes, so an agent learns the gates before it meets them.
+- The guide for agents lists every command and flag of the vault CLI, agents and convert included, and a test keeps it from falling behind.
+- Putting a ticket on hold, an agent now also says what brings it back (resume when).
+- An agent cannot close an initiative that delivers with no story, nor widen one whose tasks are still open.
+- A new plan tells its executor how to write the report through the vault's CLI (it named a tool that was never built), and each step names the story or task it delivers.
+- A support records the version it shipped in (Changelog, on its Delivery tab), as a story and a hotfix already did.
+
 ## [1.6.0] — 2026-11-28
 
 - **A task planned for a day can take a time, a duration and reminders.** Under *Planned*, a specific day adds
