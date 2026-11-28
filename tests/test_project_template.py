@@ -14,6 +14,7 @@ So these tests pin three things: the template writes only keys the type declares
 and every path that makes a project (the HTTP route's `Store.create`, `tools/vault.py new`, and
 `tools/migrate_structures.py` calling `codec.new_file`) writes the same keys.
 """
+import contextlib
 import io
 import os
 import re
@@ -70,6 +71,38 @@ class ShippedTextsTest(unittest.TestCase):
                 keys = list(fm.parse(fm.split(f.read())[0]))
             extra = [k for k in keys if k not in declared(self.structure, t)]
             self.assertEqual(extra, list(UNDECLARED.get(t, ())), f'{t}: keys no type declares')
+
+    def test_a_shipped_text_names_only_cli_commands_the_cli_takes(self):
+        """SUP-5310: the plan told its executor to write §8 through `tickets_annotate(section: "8")`, a tool that was
+        designed and never built. A text is prose no other test reads, so the instruction outlived the tool. Every
+        span that reads as a call (`name(…)`) is refused, and every `<subcommand> …` the vault's CLI has is parsed by
+        that CLI's own parser, flags and all."""
+        commands = set(next(a for a in vault.parser()._actions if a.dest == 'cmd').choices)
+        quoted = 0
+        for what, text in self.texts():
+            for span in re.findall(r'`([^`\n]+)`', text):
+                with self.subTest(what=what, span=span):
+                    self.assertNotRegex(span, r'^[A-Za-z_]\w*\(', 'a call to a tool: say which CLI command does it')
+                    words = span.replace('<ref>', 'PLN-1').replace('<rev>', 'r').split()
+                    if words[0] in commands:
+                        quoted += 1
+                        with contextlib.redirect_stderr(io.StringIO()):
+                            try:
+                                vault.parser().parse_args(words)
+                            except SystemExit:
+                                self.fail(f'{what}: `{span}` is not a command the CLI takes')
+        self.assertGreater(quoted, 0)  # the plan's §0 names `show` and `set`: a parse that checked nothing is no check
+
+    def test_each_plan_step_names_the_item_it_delivers_on_its_first_line(self):
+        # SUP-5314: «one per task» with nowhere to write the task. The step's first line is the item it delivers, in
+        # the same `**Story:**` shape that is read back to tell which open story has no step.
+        with open(os.path.join(C.DEFAULT_TEXTS, 'plan.md'), encoding='utf-8') as f:
+            steps = f.read().split('## 3. Steps', 1)[1].split('\n## ', 1)[0]
+        self.assertNotIn('One per task of the initiative', steps)  # a delivering initiative's unit is its story
+        step = steps.split('### P1', 1)[1]
+        first = next(line for line in step.splitlines() if line.startswith('- '))
+        self.assertTrue(first.startswith('- **Story:**'), first)
+        self.assertIn('**Task:**', step)
 
     def test_the_project_template_declares_every_key_it_writes(self):
         # The one this fix is about: no exception at all, so it cannot drift again.

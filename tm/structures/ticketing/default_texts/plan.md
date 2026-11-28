@@ -5,8 +5,10 @@
 
 ## 0. Before anything, for the executor
 
-- **Your report goes in §8 of this file**, written through `tickets_annotate(section: "8")`. It is the only
-  part of this file you write.
+- **Your report goes in §8 of this file**, and §8 is the only part of it you write — through the vault's CLI
+  (its `AGENTS.md` says how to run it), never by editing the file. With `<ref>` this plan's ref: `show <ref>`
+  gives the body and its `rev`; change §8 only and write the whole body back on stdin with
+  `set <ref> --body - --rev <rev>`, which refuses if the plan changed meanwhile (then read it again).
 - **Where you work:** the worktree and branch above. Nothing outside them except §8.
 - **Project rules:** [[00 {{project}}#Rules for agents working on this project]]. They win over anything
   generic in this template.
@@ -27,10 +29,12 @@ compare against.
 
 ## 3. Steps
 
-One per task of the initiative, in order.
+One per item the initiative delivers through, in order: its stories, or its tasks when it is `simple`. Each
+step names its item on its first line, so the pairing can be checked from this file.
 
 ### P1 — …
 
+- **Story:** `STY-…` — the one this step delivers (for a task of a `simple` initiative: **Task:** `TSK-…`).
 - **What:** …
 - **Files:** `path:line` touched, and those read to understand.
 - **How:** the concrete steps.
