@@ -181,19 +181,10 @@ export function hasDeliveringInitiative(fields, items = []) {
   const key = fields?.project_key;
   return !!key && items.some((i) => i.type === 'initiative' && i.fields?.project === key && initiativeKindOf(i.fields)?.delivers);
 }
-/** What a project does not show: the kind its note said before kinds moved to initiatives, while it says none (a
- *  project made since, and every project once the notes are migrated). Its settings are its own, whatever its
- *  initiatives are. */
-const projectHidden = (project) => (String(project.fields?.[STRUCTURE.legacy_kind_key] || '').trim()
-  ? null : { id: '', delivers: false, hidden: { project: [STRUCTURE.legacy_kind_key] } });
-/** What hides an item's fields (propsOf): an initiative's kind; for a project, projectHidden; none else (a task, a
- *  vault without kinds). */
-export const kindFor = (item, items) => {
-  if (!STRUCTURE.kinds?.length || !item) return null;
-  if (item.type === 'initiative') return initiativeKindOf(item.fields);
-  if (item.type === 'project') return projectHidden(item);
-  return null;
-};
+/** What hides an item's fields (propsOf): an initiative's kind, and nothing else — not a project's (its settings are
+ *  its own, whatever its initiatives are), not a task's, not a vault without kinds. */
+export const kindFor = (item) => (STRUCTURE.kinds?.length && item?.type === 'initiative'
+  ? initiativeKindOf(item.fields) : null);
 /** Whether a kind hides one of a type's fields (a simple initiative has no size). */
 export const hides = (kind, type, key) => !!kind?.hidden?.[type]?.includes(key);
 /** The kinds an initiative of kind `id` may become, itself first: only wider, never back to simple. */

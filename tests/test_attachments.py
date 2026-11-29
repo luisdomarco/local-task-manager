@@ -191,7 +191,7 @@ class TicketingAttachmentsTest(unittest.TestCase):
             for d in ('Tasks', 'Notes', 'Meetings', 'Inbox', 'Activities', 'Work log'):
                 os.makedirs(os.path.join(root, d))
             s = Store(root, structure='ticketing', enforce_structure=True)
-            s.create('project', 'Internal Tools', {'project_key': 'HB', 'project_kind': 'system'})
+            s.create('project', 'Internal Tools', {'project_key': 'HB'})
             sup = s.create('support', 'Falla', {'project': 'HB'})
             it = s.add_attachment(sup['key'], 'log.txt', b'trace')
             self.assertEqual(it['fields']['attachments'], ['Attachments/SUP-1/log.txt'])  # a new vault: short ids

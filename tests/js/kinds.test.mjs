@@ -12,16 +12,18 @@ const KINDS = [
   { id: 'simple', label: 'Simple', delivers: false, widens: ['product', 'system'], hidden: { initiative: ['size', 'prd'] } },
 ];
 const WITH_KINDS = {
-  ...FOLDER_PER_TYPE, kinds: KINDS, kind_key: 'initiative_kind', new_kind: 'simple', legacy_kind_key: 'project_kind',
+  ...FOLDER_PER_TYPE, kinds: KINDS, kind_key: 'initiative_kind', new_kind: 'simple',
   project_scoped: ['initiative', 'story', 'support', 'hotfix', 'prd', 'plan', 'analysis'],
   initiative_delivery_types: ['story', 'prd', 'plan'],
   types: [...FOLDER_PER_TYPE.types.filter((t) => t.name !== 'project'),
     { name: 'project',
       parents: [],
       closed: [],
-      props: [{ key: 'project_kind' }, { key: 'execution_mode' }, { key: 'repo' }, { key: 'managed_by', needs: 'repo' }, { key: 'goal' }] }],
+      props: [{ key: 'execution_mode' }, { key: 'repo' }, { key: 'managed_by', needs: 'repo' }, { key: 'goal' }] }],
 };
-const project = (key, legacy) => ({ type: 'project', fields: { project_key: key, ...(legacy ? { project_kind: legacy } : {}) } });
+// `stale`: the `project_kind` a project said before kinds moved to initiatives. No type declares it any more
+// (STY-5371), so a note restored from a backup may carry it and nothing reads it.
+const project = (key, stale) => ({ type: 'project', fields: { project_key: key, ...(stale ? { project_kind: stale } : {}) } });
 const ini = (project, kind, extra = {}) => ({ type: 'initiative', fields: { project, ...(kind ? { initiative_kind: kind } : {}), ...extra } });
 
 describe('initiative kinds', () => {
@@ -31,7 +33,7 @@ describe('initiative kinds', () => {
     setStructure({ ...FOLDER_PER_TYPE, project_scoped: ['story', 'hotfix'] });
     assert.equal(kindById('product'), null);
     assert.equal(initiativeKindOf({ initiative_kind: 'product' }), null);
-    assert.equal(kindFor(ini('AC', 'simple'), []), null);
+    assert.equal(kindFor(ini('AC', 'simple')), null);
   });
 
   it('an initiative reads its own kind, else the one a new one is born as; never its project’s', () => {
@@ -41,13 +43,13 @@ describe('initiative kinds', () => {
     assert.equal(initiativeKindOf({ initiative_kind: 'system' }).id, 'system');
     assert.equal(initiativeKindOf({}).id, 'simple'); // `new_kind`: one meaning for the absence
     assert.equal(initiativeKindOf({ initiative_kind: 'nonsense' }).id, 'simple');
-    // Its project says a kind of its own from before: read by nobody (STY-5368).
+    // Its project's note still carries the stale `project_kind`: read by nobody (STY-5368, STY-5371).
     const old = project('OLD', 'product');
-    assert.equal(kindFor(ini('OLD'), [old]).id, 'simple');
-    assert.equal(kindFor(ini('OLD', 'system'), [old]).id, 'system');
+    assert.equal(kindFor(ini('OLD')).id, 'simple');
+    assert.equal(kindFor(ini('OLD', 'system')).id, 'system');
     assert.equal(projectOf(ini('OLD'), [old]), old); // still the way to its project note, for everything else
-    assert.equal(kindFor({ type: 'task', fields: {} }, [old]), null);
-    assert.equal(kindFor({ type: 'story', fields: { project: 'OLD' } }, [old]), null); // only an initiative's fields hide
+    assert.equal(kindFor({ type: 'task', fields: {} }), null);
+    assert.equal(kindFor({ type: 'story', fields: { project: 'OLD' } }), null); // only an initiative's fields hide
   });
 
   it('a kind only widens', () => {
@@ -91,12 +93,11 @@ describe('initiative kinds', () => {
     assert.equal(hides(kindById('product'), 'initiative', 'size'), false);
     assert.equal(hides(null, 'initiative', 'size'), false);
     const acme = project('ACME');
-    const keys = (p, items) => propsOf('project', kindFor(p, items)).map((x) => x.key);
-    // Its settings do not follow its initiatives' kinds (STY-5368): the same rows with none and with a product one.
-    assert.deepEqual(keys(acme, [acme]), ['execution_mode', 'repo', 'managed_by', 'goal']);
-    assert.deepEqual(keys(acme, [acme, ini('ACME', 'product')]), ['execution_mode', 'repo', 'managed_by', 'goal']);
-    const old = project('OLD', 'product'); // only the kind its note says from before is shown, read-only
-    assert.deepEqual(keys(old, [old]), ['project_kind', 'execution_mode', 'repo', 'managed_by', 'goal']);
+    const keys = (p) => propsOf('project', kindFor(p)).map((x) => x.key);
+    // A project is never hidden by a kind (STY-5368): the same rows whatever its initiatives are, and the same
+    // rows for a note that still carries the stale `project_kind`, which is no longer a field of any type (STY-5371).
+    assert.deepEqual(keys(acme), ['execution_mode', 'repo', 'managed_by', 'goal']);
+    assert.deepEqual(keys(project('OLD', 'product')), ['execution_mode', 'repo', 'managed_by', 'goal']);
   });
 
   it('a field that needs another is there only once that one has a value', () => {
@@ -107,7 +108,7 @@ describe('initiative kinds', () => {
     assert.equal(shownWhen(managed, () => undefined), false);
     assert.equal(shownWhen(managed, null), true); // nothing to read (a list's columns): every field
     const got = (fields) => propsOf('project', null, (k) => fields[k]).map((x) => x.key);
-    assert.deepEqual(got({ repo: '~/github/x' }), ['project_kind', 'execution_mode', 'repo', 'managed_by', 'goal']);
-    assert.deepEqual(got({}), ['project_kind', 'execution_mode', 'repo', 'goal']);
+    assert.deepEqual(got({ repo: '~/github/x' }), ['execution_mode', 'repo', 'managed_by', 'goal']);
+    assert.deepEqual(got({}), ['execution_mode', 'repo', 'goal']);
   });
 });

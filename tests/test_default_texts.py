@@ -34,7 +34,7 @@ class Base(unittest.TestCase):
         for d in ROOT_FOLDERS:
             os.makedirs(os.path.join(self.root, d))
         self.s = Store(self.root, structure='ticketing', enforce_structure=True)
-        self.p = self.s.create('project', 'Acme Web', {'project_key': 'ACME', 'project_kind': 'product'})
+        self.p = self.s.create('project', 'Acme Web', {'project_key': 'ACME'})
         self.folder = os.path.join(self.root, '.task-manager', 'templates')
 
 
@@ -131,8 +131,7 @@ class KindTextTest(Base):
     def test_an_initiative_starts_with_its_kinds_text(self):
         self.assertIn('## Architecture', self.body(self.ini('system')))
         self.s.create('project', 'Ops', {'project_key': 'OPS'})
-        # One that says no kind is simple, in a project of before (project_kind: product) as in a new one: its text
-        # follows what it is, not where it is (STY-5368).
+        # One that says no kind is simple, wherever it hangs: its text follows what it is, not where it is (STY-5368).
         self.assertIn('## Steps', self.body(self.s.create('initiative', 'Plain', {'project': 'OPS'})))
         self.assertIn('## Steps', self.body(self.s.create('initiative', 'Old', {'project': 'ACME'})))
         self.assertEqual(self.body(self.ini('product')), self.s.default_text('initiative').strip('\n'))

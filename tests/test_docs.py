@@ -51,7 +51,7 @@ class TicketingDocsTest(unittest.TestCase):
         for d in ('Tasks', 'Notes', 'Meetings', 'Inbox', 'Activities', 'Work log'):
             os.makedirs(os.path.join(self.root, d))
         self.s = Store(self.root, structure='ticketing', enforce_structure=True)
-        self.hb = self.s.create('project', 'Internal Tools', {'project_key': 'HB', 'project_kind': 'system'})
+        self.hb = self.s.create('project', 'Internal Tools', {'project_key': 'HB'})
         self.task = self.s.create('task', 'Revisar', {'project': 'HB'})
 
     def test_docs_folders_match_and_hold_no_items(self):
@@ -113,7 +113,7 @@ class TicketingDocsTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.root, 'Otra')))
 
     def test_docs_roots_lists_each_project_and_the_vault(self):
-        self.s.create('project', 'Acme Web', {'project_key': 'ECD', 'project_kind': 'product'})
+        self.s.create('project', 'Acme Web', {'project_key': 'ECD'})
         self.s.make_folder('Internal Tools/Docs/Producto', parents=True)
         self.s.make_folder('Internal Tools/Docs/Arquitectura')
         self.s.make_folder('Docs/General', parents=True)
@@ -141,8 +141,8 @@ class DocPropertiesTest(unittest.TestCase):
         for d in ('Tasks', 'Notes', 'Meetings', 'Inbox', 'Activities', 'Work log'):
             os.makedirs(os.path.join(self.root, d))
         self.s = Store(self.root, structure='ticketing', enforce_structure=True)
-        self.s.create('project', 'Internal Tools', {'project_key': 'HB', 'project_kind': 'system'})
-        self.s.create('project', 'Acme Web', {'project_key': 'ECD', 'project_kind': 'product'})
+        self.s.create('project', 'Internal Tools', {'project_key': 'HB'})
+        self.s.create('project', 'Acme Web', {'project_key': 'ECD'})
         write(self.root, 'Internal Tools/Docs/Producto/Onboarding/Visión.md', DOC)
         self.doc = 'Internal Tools/Docs/Producto/Onboarding/Visión.md'
         self.today = date.today().isoformat()
@@ -212,7 +212,7 @@ class DocsOrderTest(unittest.TestCase):
         for d in ('Tasks', 'Notes', 'Meetings', 'Inbox', 'Activities', 'Work log'):
             os.makedirs(os.path.join(self.root, d))
         self.s = Store(self.root, structure='ticketing', enforce_structure=True)
-        self.s.create('project', 'Internal Tools', {'project_key': 'HB', 'project_kind': 'system'})
+        self.s.create('project', 'Internal Tools', {'project_key': 'HB'})
         for name in ('A.md', 'B.md', 'C.md'):
             write(self.root, f'Docs/Producto/{name}', f'# {name}')
         write(self.root, 'Docs/Otra/D.md', '# D')
@@ -268,7 +268,7 @@ class DocsLinksTest(unittest.TestCase):
         for d in ('Tasks', 'Notes', 'Meetings', 'Inbox', 'Activities', 'Work log'):
             os.makedirs(os.path.join(self.root, d))
         self.s = Store(self.root, structure='ticketing', enforce_structure=True)
-        self.s.create('project', 'Internal Tools', {'project_key': 'HB', 'project_kind': 'system'})
+        self.s.create('project', 'Internal Tools', {'project_key': 'HB'})
         write(self.root, 'Docs/Producto/Onboarding/Paso 1.md', '# Paso 1')
         write(self.root, 'Docs/Producto/Visión.md', DOC)
 
@@ -311,7 +311,7 @@ class NoteToDocTest(unittest.TestCase):
         for d in ('Tasks', 'Notes', 'Meetings', 'Inbox', 'Activities', 'Work log'):
             os.makedirs(os.path.join(self.root, d))
         self.s = Store(self.root, structure='ticketing', enforce_structure=True)
-        self.s.create('project', 'Internal Tools', {'project_key': 'HB', 'project_kind': 'system'})
+        self.s.create('project', 'Internal Tools', {'project_key': 'HB'})
         self.task = self.s.create('task', 'Revisar', {'project': 'HB'})
         self.note = self.s.create('note', 'Idea: menús', {'related_to': self.task['key'], 'labels': ['ux']}, body='Texto de la idea.\n')
 

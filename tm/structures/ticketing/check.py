@@ -24,7 +24,6 @@ from ...attachments import DIR as ATTACHMENTS_DIR
 from ...comments import DIR as COMMENTS_DIR, FILE_CLASS as COMMENT_CLASS, STEM_RE as COMMENT_STEM_RE
 from ...fsutil import read_error
 from ..check import IGNORED_FILES, PLACEHOLDER_RE, ROOT_GUIDES, _finding, _result, _read_fields
-from ..kinds import PROJECT_FOLDER_TYPES
 from .. import NUMBER_RE
 from .definition import (DOCS_FOLDER, ID_RE, INDEX_NOTE, OPTIONAL_ROOT_FOLDERS, PROJECT_KEY_RE, PROJECT_ROOT_TOPS, ROOT_FOLDERS, SPEC,
                          WORKLOG_FOLDER, BY_FILE_CLASS)
@@ -33,8 +32,11 @@ from .definition import (DOCS_FOLDER, ID_RE, INDEX_NOTE, OPTIONAL_ROOT_FOLDERS, 
 SKIP_DIRS = {'node_modules', '__pycache__', ATTACHMENTS_DIR, COMMENTS_DIR}
 
 
-# Every folder a project may have, each made with its first file (what it holds follows from its initiatives' kinds,
-# tm/structures/kinds.py): a project folder holding another is not one of this structure's.
+# Every type a project's own folders may hold, in the order they are listed: declared here, its only reader, since
+# the kinds stopped deciding it (STY-5371).
+PROJECT_FOLDER_TYPES = ('initiative', 'story', 'spec', 'support', 'plan', 'analysis', 'error', 'learning', 'hotfix', 'prd')
+# Every folder a project may have, each made with its first file: a project folder holding another is not one of this
+# structure's.
 KNOWN_PROJECT_FOLDERS = frozenset(SPEC[t]['folder'] for t in PROJECT_FOLDER_TYPES)
 
 

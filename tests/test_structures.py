@@ -218,7 +218,7 @@ class LayoutTest(unittest.TestCase):
             self.assertEqual(groups, sorted(groups, key=groups.index), name)
         self.assertEqual({p['tab'] for p in types['project']['props']}, {'settings', 'hidden', 'relations'})  # relations: its goal
         settings = [(p['group'], p['key']) for p in types['project']['props'] if p['tab'] == 'settings']
-        self.assertEqual(settings, [('Global', 'project_kind'), ('Global', 'execution_mode'),
+        self.assertEqual(settings, [('Global', 'execution_mode'),
                                     ('Global', 'premise_max_age_days'),
                                     ('Code', 'repo'), ('Code', 'managed_by'), ('Support due days', 'support_due_days'),
                                     # SUP-408: the same group title the other types' discard reason sits under.

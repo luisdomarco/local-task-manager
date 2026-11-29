@@ -43,8 +43,8 @@ class TicketingBase(unittest.TestCase):
         # KEY-TYPE-NNN. A new vault numbers its items: tests/test_short_ids.py.
         write(self.root, '.task-manager/ids.json', '{}\n')
         self.s = Store(self.root, structure='ticketing', enforce_structure=True)
-        self.hb = self.s.create('project', 'Internal Tools', {'project_key': 'HB', 'project_kind': 'system'})
-        self.ecd = self.s.create('project', 'Acme Web', {'project_key': 'ECD', 'project_kind': 'product'})
+        self.hb = self.s.create('project', 'Internal Tools', {'project_key': 'HB'})
+        self.ecd = self.s.create('project', 'Acme Web', {'project_key': 'ECD'})
 
     def changed_keys(self, before, after):
         """The frontmatter keys whose lines differ between two texts of one file."""
@@ -429,12 +429,12 @@ class RulesTest(TicketingBase):
 
     def test_a_new_project_keeps_what_the_create_form_filled_in(self):
         p = self.s.create('project', 'Ops', {
-            'project_key': 'OPS', 'project_kind': 'product', 'execution_mode': 'serial',
+            'project_key': 'OPS', 'execution_mode': 'serial',
             'support_due_days': {'C1': '1', 'C2': '', 'C3': 10}, 'repo': ' ~/github/ops ', 'managed_by': '~/github/ops/.claude',
             'session_name': 'ops-main', 'labels': ['infra'], 'url': 'ops.example.com', 'url_label': 'Wiki'})
         f = p['fields']
-        self.assertEqual((f['project_key'], f['project_kind'], f['execution_mode'], f['repo'], f['managed_by']),
-                         ('OPS', 'product', 'serial', '~/github/ops', '~/github/ops/.claude'))
+        self.assertEqual((f['project_key'], f['execution_mode'], f['repo'], f['managed_by']),
+                         ('OPS', 'serial', '~/github/ops', '~/github/ops/.claude'))
         self.assertEqual(f['support_due_days'], {'C1': 1, 'C2': 7, 'C3': 10})  # a blank one is its default
         self.assertEqual((f['session_name'], f['labels']), ('ops-main', ['infra']))
         self.assertEqual((f['url'], f['url_label']), ('https://ops.example.com', 'Wiki'))
@@ -502,7 +502,7 @@ class VaultTransitionsTest(TicketingBase):
             os.makedirs(os.path.join(tmp.name, d))
         write(tmp.name, '.task-manager/ids.json', '{}\n')
         s2 = Store(tmp.name, structure='ticketing', enforce_structure=True)
-        s2.create('project', 'Internal Tools', {'project_key': 'HB', 'project_kind': 'system'})
+        s2.create('project', 'Internal Tools', {'project_key': 'HB'})
         sup2 = self.support_in_todo(s2)
         with self.assertRaises(StoreError):
             s2.update(sup2['id'], {'status': 'Review'})
@@ -1106,7 +1106,7 @@ class ProjectTrashTest(TicketingBase):
 
     def test_a_project_comes_back_only_while_its_name_and_key_are_free(self):
         out = self.s.delete(self.ecd['key'])
-        other = self.s.create('project', 'Acme Web', {'project_key': 'ACM', 'project_kind': 'product'})
+        other = self.s.create('project', 'Acme Web', {'project_key': 'ACM'})
         with self.assertRaises(StoreError) as e:
             self.s.restore_trashed(out['trashed'])
         self.assertEqual(e.exception.status, 409)

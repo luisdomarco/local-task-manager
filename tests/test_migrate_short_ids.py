@@ -49,8 +49,8 @@ class MigrateBase(unittest.TestCase):
             os.makedirs(os.path.join(self.src, d))
         write(self.src, '.task-manager/ids.json', '{"TSK": 40}\n')  # a task numbered 40 was purged long ago
         s = Store(self.src, structure='ticketing', enforce_structure=True)
-        s.create('project', 'Acme Web', {'project_key': 'ACME', 'project_kind': 'product'})
-        s.create('project', 'Internal Tools', {'project_key': 'OPS', 'project_kind': 'system'})
+        s.create('project', 'Acme Web', {'project_key': 'ACME'})
+        s.create('project', 'Internal Tools', {'project_key': 'OPS'})
         # Titled by a heading of its id, as every item was before default texts: the move renames it with the id.
         self.ini = s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ACME'},
                             '# ACME-INI-001 — Checkout\n\n## Goal\n\nSee ACME-SUP-001 and [[TSK-041 Map it]].\n')

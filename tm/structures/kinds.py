@@ -7,18 +7,15 @@ is born as, so the absence means one thing wherever it is read. No file is rewri
 
 **A kind decides about its own initiative and nothing else**: its stories and its PRD, its readiness (size, regime,
 premise) and the code it lives in. It says nothing about the project that holds it — any project takes support tickets
-and hotfixes, and its settings are its own (STY-5368). `project_kind`, which every project used to say, is read by
-nobody: it is kept unchangeable on the notes that still carry it until they are migrated (docs/migrate-project-keys.md).
-A project's folders follow from nothing: each is made with its first file.
+and hotfixes, and its settings are its own (STY-5368). Nothing here speaks of a project: the `project_kind` every one
+used to say was retired from the notes of both vaults and from this file on 2026-11-29 (STY-5371), and a note that
+still carries it (one restored from a backup) changes nothing — no code reads the key.
 """
 
 from dataclasses import dataclass, field
 
-# Every type a project's own folders may hold, in the order they are listed.
-PROJECT_FOLDER_TYPES = ('initiative', 'story', 'spec', 'support', 'plan', 'analysis', 'error', 'learning', 'hotfix', 'prd')
-# The field an initiative says its kind in, and the one a project said it in before (read as its initiatives' kind).
+# The field an initiative says its kind in.
 KIND_KEY = 'initiative_kind'
-LEGACY_KIND_KEY = 'project_kind'
 # The types that hang from a delivering initiative only (a story, a PRD, a plan of it).
 INITIATIVE_DELIVERY_TYPES = ('story', 'prd', 'plan')
 # An initiative's readiness for delivery (its readiness gate: rules.starting_work).

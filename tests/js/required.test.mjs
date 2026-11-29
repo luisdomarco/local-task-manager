@@ -5,7 +5,7 @@ import { FOLDER_PER_TYPE, PROJECTS } from '../../static/js/structure.js';
 
 // What the create form marks before it sends anything (create.js): what tm/store.py would refuse.
 const items = [
-  { type: 'project', title: 'Acme', fields: { project_key: 'ACME', project_kind: 'product' } },
+  { type: 'project', title: 'Acme', fields: { project_key: 'ACME' } },
   { type: 'initiative', id: 'ACME-INI-001', title: 'Pricing', fields: { project: 'ACME' } },
   { type: 'initiative', id: 'INI-9', title: 'Someday', fields: { project: null } },
 ];

@@ -15,7 +15,7 @@ import re
 from datetime import date, timedelta
 
 from ...frontmatter import split as fm_split
-from ..kinds import KIND_KEY, KINDS, LEGACY_KIND_KEY, NEW_KIND, initiative_kind_of, widens
+from ..kinds import KIND_KEY, KINDS, NEW_KIND, initiative_kind_of, widens
 from . import specs
 from .definition import CLOSED, EXECUTION_MODES, LEVELS, PROPS
 
@@ -218,10 +218,6 @@ def on_update(store, it, values, r, stamp, by='agent'):
     t, f = it['type'], it['fields']
     off = gates_off(store) if by == 'agent' else frozenset()
     if t == 'project':
-        # The kind it said before kinds moved to initiatives: read by nobody now, and unchangeable while the note
-        # still carries it, so the only way it leaves is the migration (docs/migrate-project-keys.md).
-        if LEGACY_KIND_KEY in values and str(values[LEGACY_KIND_KEY] or '').strip() != str(f.get(LEGACY_KIND_KEY) or '').strip():
-            raise _err(f'{LEGACY_KIND_KEY} is kept as it is: each initiative says its own kind ({KIND_KEY})')
         # No table of the factory's; one its vault gave it (transitions.json) binds an agent as any other type's.
         new_status = values.get('status')
         if by == 'agent' and new_status and new_status != f.get('status') and moves_of(store, t):

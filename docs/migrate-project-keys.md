@@ -32,11 +32,12 @@ placeholder it does not know exactly as it is.
 Changed, in a project note only:
 
 - **`project_kind` goes** (STY-5370). It said what every initiative of the project was, back when a kind lived on the
-  project. Since STY-5368 nothing reads it: an initiative's kind is in its own note, and one that says none reads
-  Simple. The app refuses to change the key, so this is the only way it leaves a note.
-  **Run this only against an engine that no longer reads it** (`:3200`'s `/api/structure` has `new_kind` and no
-  `delivery_settings`): with an older one, taking the key away stops a project whose initiatives do not deliver from
-  receiving support tickets and hotfixes.
+  project. Since STY-5368 nothing reads it, and since STY-5371 no type declares it: an initiative's kind is in its own
+  note, and one that says none reads Simple. The app drops the key from any write before a rule sees it, so a note's
+  line stays exactly as it is and this is the only way it leaves.
+  **Run this only against an engine that no longer reads it** (`:3200`'s `/api/structure` has `new_kind` and neither
+  `delivery_settings` nor `legacy_kind_key`): with an older one, taking the key away stops a project whose initiatives
+  do not deliver from receiving support tickets and hotfixes.
 - **`enabled_types`, `areas`, `living_specs` and `related_initiatives` go.** No code reads any of them on a project:
   what a project holds follows from its initiatives' kinds (`tm/structures/kinds.py`), the closed list of areas was
   never implemented, the specs are the Spec items in the project's `Specs/` folder, and a link to another note is a

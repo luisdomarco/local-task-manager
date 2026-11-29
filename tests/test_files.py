@@ -281,7 +281,7 @@ class TicketingFileOpsTest(unittest.TestCase):
         for d in ('Tasks', 'Notes', 'Meetings', 'Inbox', 'Activities', 'Work log'):
             os.makedirs(os.path.join(self.root, d))
         self.store = Store(self.root, structure='ticketing', enforce_structure=True)
-        self.store.create('project', 'Internal Tools', {'project_key': 'HB', 'project_kind': 'system'})
+        self.store.create('project', 'Internal Tools', {'project_key': 'HB'})
         self.sup = self.store.create('support', 'Falla', {'project': 'HB'})
         self.assertTrue(self.store.check()['ok'], self.store.check())
 

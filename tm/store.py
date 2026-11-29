@@ -1552,28 +1552,22 @@ class Store:
     def _create_project(self, name, given, r, body=None, values=None):
         """A project: its folder and its note (`00 <Name>.md`, fileClass Ticket Project). What the create form filled
         in (its settings, sessions, labels, links…: `values`, validated) is written in its note. Its type folders are
-        made each with its first file: what it holds follows from its initiatives' kinds (tm/structures/kinds.py)."""
+        made each with its first file."""
         codec = self.structure.codec
         key = str(given.get('project_key') or '').strip().upper()
         if not re.match(r'^[A-Z]{2,4}$', key):
             raise StoreError(400, 'a project needs a key of 2 to 4 capital letters (project_key)')
         if key in r.projects:
             raise StoreError(409, f'the key {key} is taken by the project {r.projects[key]["name"]}')
-        # The kind its initiatives read when they say none, as a project said it before kinds moved to initiatives:
-        # never asked by the page, kept for a script (tools/vault.py) that still names one.
-        legacy = self.structure.extras.get('legacy_kind_key')
-        said = str(given.get(legacy) or '').strip() if legacy else ''
-        if said and said not in self.structure.kinds:
-            raise StoreError(400, f"{legacy} must be {' or '.join(self.structure.kinds)}")
         stamp = now_stamp()
-        vals = {k: v for k, v in (values or {}).items() if k not in ('project', 'project_key', legacy)}
+        vals = {k: v for k, v in (values or {}).items() if k not in ('project', 'project_key')}
         vals = self._ticket_rules_on_create('project', vals, r, stamp)
         self._remember_labels(vals.get('labels'))
         rel, text = codec.new_file('project', name, vals, self._body_or_default('project', body), r, None, stamp)
         top = os.path.dirname(rel)
         self._check_project_folder(top)
         folder = self.abs(top)
-        text = fm.patch(text, {'project_key': key, **({legacy: said} if said else {})})
+        text = fm.patch(text, {'project_key': key})
         os.mkdir(folder)
         atomic_write(self.abs(rel), text, exclusive=True)
         return self.read(rel)

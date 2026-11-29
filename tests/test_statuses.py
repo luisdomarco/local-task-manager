@@ -177,7 +177,7 @@ class TicketingVaultTest(unittest.TestCase):
             for d in TICKETING_FOLDERS:
                 os.makedirs(os.path.join(root, d))
             s = Store(root, structure='ticketing', enforce_structure=True)
-            s.create('project', 'Internal Tools', {'project_key': 'HB', 'project_kind': 'system'})
+            s.create('project', 'Internal Tools', {'project_key': 'HB'})
             t = s.create('task', 'Write it', {'project': 'HB'})
             with open(os.path.join(root, t['path']), encoding='utf-8') as f:
                 before = f.read()

@@ -59,8 +59,7 @@ class OneSourceTest(unittest.TestCase):
         self.assertEqual((kind['default'], kind['widens']), (NEW_KIND, {k: list(v) for k, v in WIDENS.items()}))
         project = {p['key']: p for p in s.types['project'].props}
         self.assertNotIn('enabled_types', project)
-        self.assertEqual(project['project_kind']['kind'], 'readonly')
-        self.assertNotIn('once', project['project_kind'])  # never asked: a note from before says it
+        self.assertNotIn('project_kind', project)  # the kind a project said before is no field of it (STY-5371)
 
     def test_a_structure_without_projects_has_no_kinds(self):
         self.assertEqual(get('folders').kinds, {})
@@ -84,7 +83,8 @@ class KindDataTest(unittest.TestCase):
 
     def test_the_page_gets_the_kinds(self):
         pub = get('ticketing').public()
-        self.assertEqual((pub['kind_key'], pub['legacy_kind_key']), ('initiative_kind', 'project_kind'))
+        self.assertEqual(pub['kind_key'], 'initiative_kind')
+        self.assertNotIn('legacy_kind_key', pub)  # the project's kind from before is gone (STY-5371)
         self.assertEqual([k['id'] for k in pub['kinds']], list(KINDS))
         simple = pub['kinds'][2]
         self.assertEqual((simple['delivers'], simple['widens']), (False, ['product', 'system']))
@@ -383,9 +383,12 @@ class KindRulesTest(unittest.TestCase):
             self.s.update(sty['key'], {'related_to': b['id']})
         self.assertIn('is a simple initiative', str(e.exception))
 
-    def test_a_project_from_before_says_a_kind_that_nobody_reads(self):
-        """`project_kind` is on the notes until they are migrated (docs/migrate-project-keys.md): it decides nothing,
-        and it cannot be changed — the only way out is the migration."""
+    def test_a_note_that_still_says_the_kind_of_before_changes_nothing(self):
+        """`project_kind` left the code and the notes of both vaults on 2026-11-29 (STY-5371). A note restored from a
+        backup may still carry it: no type declares it, so nothing reads it, no page draws it, the app cannot write it
+        and the vault check stays clean. What takes it off a note is the migration (docs/migrate-project-keys.md)."""
+        self.assertNotIn('project_kind', self.s.structure.allowed_fields('project'))  # no type has the key
+        self.assertNotIn('project_kind', self.move['fields'])                         # a new project says none
         self.legacy(self.ops, 'product')
         self.s.create('support', 'Broken', {'project': 'OPS'})  # as any project would, with or without the key
         ini = self.s.create('initiative', 'Shop', {'project': 'OPS'})
@@ -397,9 +400,9 @@ class KindRulesTest(unittest.TestCase):
             f.write(fm.drop(text, ['initiative_kind']))
         self.refused('story', 'Pay', {'project': 'OPS', 'related_to': ini['id']}, says='is a simple initiative')
         self.assertIs(initiative_kind_of(self.s.read(ini['key'])['fields']), KINDS[NEW_KIND])
-        with self.assertRaises(StoreError) as e:
-            self.s.update(self.ops['key'], {'project_kind': 'system'})
-        self.assertIn('kept as it is', str(e.exception))
+        # A write that names the key is dropped before any rule runs (store.allowed_values), so the line on disk is
+        # left exactly as it was — the app can neither change it nor take it off.
+        self.s.update(self.ops['key'], {'project_kind': 'system'})
         self.assertEqual(self.s.read(self.ops['key'])['fields']['project_kind'], 'product')
         self.assertTrue(self.s.check()['ok'], self.s.check())
 

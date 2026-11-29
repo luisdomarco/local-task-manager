@@ -33,7 +33,7 @@ class CanvasesTest(unittest.TestCase):
         for d in ('Tasks', 'Notes', 'Meetings', 'Inbox', 'Activities', 'Work log'):
             os.makedirs(os.path.join(self.root, d))
         self.s = Store(self.root, structure='ticketing', enforce_structure=True)
-        self.s.create('project', 'Internal Tools', {'project_key': 'HB', 'project_kind': 'system'})
+        self.s.create('project', 'Internal Tools', {'project_key': 'HB'})
 
     def test_none_until_the_first_is_made(self):
         self.assertEqual(self.s.canvases('Goals'), {'folder': 'Docs/Canvases/Goals', 'canvases': []})

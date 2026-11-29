@@ -31,8 +31,8 @@ class ShortIdsBase(unittest.TestCase):
         for d in [*ROOT_FOLDERS.values(), WORKLOG_FOLDER]:
             os.makedirs(os.path.join(self.root, d))
         self.s = Store(self.root, structure='ticketing', enforce_structure=True)
-        self.s.create('project', 'Acme Web', {'project_key': 'ACME', 'project_kind': 'product'})
-        self.s.create('project', 'Internal Tools', {'project_key': 'OPS', 'project_kind': 'system'})
+        self.s.create('project', 'Acme Web', {'project_key': 'ACME'})
+        self.s.create('project', 'Internal Tools', {'project_key': 'OPS'})
 
     def marks(self):
         return json.loads(read(self.root, '.task-manager/ids.json'))
@@ -276,8 +276,8 @@ class ProjectMoveTest(ShortIdsBase):
             os.makedirs(os.path.join(tmp.name, d))
         write(tmp.name, '.task-manager/ids.json', '{}\n')
         s = Store(tmp.name, structure='ticketing', enforce_structure=True)
-        s.create('project', 'Acme Web', {'project_key': 'ACME', 'project_kind': 'product'})
-        s.create('project', 'Internal Tools', {'project_key': 'OPS', 'project_kind': 'system'})
+        s.create('project', 'Acme Web', {'project_key': 'ACME'})
+        s.create('project', 'Internal Tools', {'project_key': 'OPS'})
         return s
 
     def test_an_initiative_moves_with_its_stories_and_plans(self):
@@ -382,7 +382,7 @@ class ProjectMoveTest(ShortIdsBase):
     def test_no_project_is_named_as_a_folder_of_the_vault_s_own(self):
         for name in ('Initiatives', 'records', 'Tasks', 'Docs'):
             with self.assertRaises(StoreError) as cm:
-                self.s.create('project', name, {'project_key': 'XY', 'project_kind': 'product'})
+                self.s.create('project', name, {'project_key': 'XY'})
             self.assertEqual(cm.exception.status, 400, name)
         self.assertFalse(os.path.exists(os.path.join(self.root, 'Initiatives')))
 

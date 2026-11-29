@@ -25,7 +25,7 @@ import re
 from ...attachments import DIR as ATTACHMENTS_DIR
 from ...comments import DIR as COMMENTS_DIR
 from .. import Structure, TypeDef, agents
-from ..kinds import INITIATIVE_DELIVERY_TYPES, KIND_KEY, KINDS, LEGACY_KIND_KEY, NEW_KIND, WIDENS
+from ..kinds import INITIATIVE_DELIVERY_TYPES, KIND_KEY, KINDS, NEW_KIND, WIDENS
 from ..relations import relation_kinds
 from ..traits import PROJECT_CLOSED, PROJECT_STATUSES, fields_for, parent_label, plannable, with_parent_heading
 
@@ -137,12 +137,8 @@ IN_GOAL = (P(key='goal', label='Goal', kind='link', types=['goal']),
 ON_HOLD = P(key='on_hold', label='On hold', kind='map', keys=['by', 'why', 'resume_when'],
             key_labels={'by': 'On hold by', 'why': 'Why on hold', 'resume_when': 'Resume when'})
 PROPS = {
-    # A project from before kinds moved to initiatives says one (`project_kind`). Read by nobody: every initiative says
-    # its own kind, and one that says none reads NEW_KIND. Never asked, never edited; shown while the note has it, and
-    # it leaves with the migration (docs/migrate-project-keys.md).
+    # No kind of its own: every initiative says what it is, and one that says none reads NEW_KIND (STY-5371).
     'project': (P(key='project_key', label='Key', kind='readonly'),
-                P(key=LEGACY_KIND_KEY, label='Kind of its initiatives', kind='readonly',
-                  options=[[k.id, k.label] for k in KINDS.values()]),
                 P(key='execution_mode', label='Execution', kind='select', options=_opts(*EXECUTION_MODES)),
                 # How old a verified premise may be before the readiness gate of this project's initiatives asks for
                 # it again (rules.py `_check_premise`; 14 when the note says none). Written by the template since the
@@ -253,9 +249,9 @@ PROPS = {
 
 # Where an item shows each of its own fields besides its properties (TypeDef.props `tab`): 'delivery', how it is
 # carried out (execution and git), drawn in its Settings tab after its own; 'settings', a project's settings (a section of the page's own, above its area and
-# objective, its kind, types, execution, support due days and where its code lives). Links go to Relations on their own.
+# objective: its execution, support due days and where its code lives). Links go to Relations on their own.
 TABS = {
-    'project': {'settings': (LEGACY_KIND_KEY, 'execution_mode', 'premise_max_age_days', 'support_due_days', 'repo', 'managed_by',
+    'project': {'settings': ('execution_mode', 'premise_max_age_days', 'support_due_days', 'repo', 'managed_by',
                              'discard_reason'),
                 'hidden': ('project_key',)},  # its key heads its page
     # Its PRD and plan are in their own tabs of its page (what hangs from it), not again in Relations; what it depends
@@ -279,10 +275,10 @@ DELIVERY_GROUPS = (
     ('Triage', 'search', ('signature', 'should_have_caught')),
     ('Paused or discarded', 'ban', ('on_hold', 'discard_reason')),
 )
-# A project's Settings, the same way: Global (its execution, and the kind its initiatives read when they say none),
-# where its code lives and who works it, then its support due days.
+# A project's Settings, the same way: Global (its execution, and how old a verified premise may be), where its code
+# lives and who works it, then its support due days.
 SETTINGS_GROUPS = (
-    ('Global', 'settings', (LEGACY_KIND_KEY, 'execution_mode', 'premise_max_age_days')),
+    ('Global', 'settings', ('execution_mode', 'premise_max_age_days')),
     ('Code', 'code', ('repo', 'managed_by')),
     ('Support due days', 'clock', ('support_due_days',)),
     # Why a project was dropped (SUP-408): the same title and icon the other types' sits under in Delivery, so the
@@ -533,10 +529,9 @@ def build(codec, checker):
                 'leaves_project': list(LEAVES_PROJECT),
                 'sections': [dict(sec, types=list(sec['types'])) for sec in NAV_SECTIONS],
                 # What the page needs of tm/structures/kinds.py beyond the kinds: what an initiative that says no kind
-                # reads as (the same kind a new one is born as), the types that hang from a delivering initiative only,
-                # and the kind a project said before kinds moved to initiatives — which nothing reads, and the page only
-                # needs to know whether to draw the row of a note that still carries it.
-                'new_kind': NEW_KIND, 'legacy_kind_key': LEGACY_KIND_KEY,
+                # reads as (the same kind a new one is born as), and the types that hang from a delivering initiative
+                # only.
+                'new_kind': NEW_KIND,
                 'initiative_delivery_types': list(INITIATIVE_DELIVERY_TYPES),
                 # How a project's and an initiative's page sorts what hangs from it, beside its work (tasks, notes,
                 # meetings): a tab per group, of its types' tables (one table: no bar of its own).

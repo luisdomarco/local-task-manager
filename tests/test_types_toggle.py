@@ -100,7 +100,7 @@ class TicketingToggleTest(unittest.TestCase):
         for d in ('Tasks', 'Notes', 'Meetings', 'Inbox', 'Activities', 'Work log'):
             os.makedirs(os.path.join(self.root, d))
         full = Store(self.root, structure='ticketing')
-        full.create('project', 'Acme Web', {'project_key': 'ECD', 'project_kind': 'product'})
+        full.create('project', 'Acme Web', {'project_key': 'ECD'})
         self.sup = full.create('support', 'Algo', {'project': 'ECD'})
 
     def test_the_project_cannot_be_turned_off(self):

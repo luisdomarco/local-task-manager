@@ -36,11 +36,9 @@ import { checkSelect, dropdown, h, icon, labelInput, parentOptions, propRow, seg
 import { OFFSETS, defaults as reminderDefaults, effective as reminderRings, loadDefaults as loadReminderDefaults, offsetsText, sortOffsets, summary as reminderSummary } from './reminders.js';
 import { refOf } from './shownid.js';
 
-/** What hides a binding's item's fields (Ticketing, rules.js kindFor): an initiative's kind (its own, else its project's
- *  from before), a project's delivery settings while none of its initiatives delivers. What it hides (rules.js
- *  propsOf) is not drawn, on the card, the page or the create form. */
-export const kindOfBinding = (b) => kindFor({ type: b.type, fields: { project: b.get('project'), project_key: b.get('project_key'),
-  [STRUCTURE.kind_key]: b.get(STRUCTURE.kind_key), [STRUCTURE.legacy_kind_key]: b.get(STRUCTURE.legacy_kind_key) } }, state.all);
+/** What hides a binding's item's fields (Ticketing, rules.js kindFor): an initiative's own kind, what the form shows.
+ *  What it hides (rules.js propsOf) is not drawn, on the card, the page or the create form. */
+export const kindOfBinding = (b) => kindFor({ type: b.type, fields: { [STRUCTURE.kind_key]: b.get(STRUCTURE.kind_key) } });
 
 /** What a binding's fields' conditions read (rules.js shownWhen): its own values, and `parent.<key>` from the item it
  *  hangs from (an entity's architecture). */

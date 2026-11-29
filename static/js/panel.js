@@ -222,7 +222,7 @@ function rewrite(writes, message) {
 
 const hasProject = (type) => type !== 'project' && hasField(type, 'project');
 /** An item's own link fields (its Relations), as its project's kind keeps them: a simple initiative has no PRD nor plan. */
-const relationProps = (item) => propsIn(item.type, 'relations', kindFor(item, state.all));
+const relationProps = (item) => propsIn(item.type, 'relations', kindFor(item));
 
 /** How many links the Relations tab shows: the project, the parent, the link fields, the related. */
 const relationsCount = (item) => (hasProject(item.type) && item.fields.project ? 1 : 0)

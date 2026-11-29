@@ -136,7 +136,7 @@ class GatesOffBase(unittest.TestCase):
             with open(os.path.join(tmp.name, '.task-manager', 'transitions.json'), 'w', encoding='utf-8') as f:
                 f.write(cfg if isinstance(cfg, str) else json.dumps(cfg))
         s = Store(tmp.name, structure='ticketing', enforce_structure=True)
-        s.project_key = s.create('project', 'Acme Web', {'project_key': 'ACME', 'project_kind': 'product'})['key']
+        s.project_key = s.create('project', 'Acme Web', {'project_key': 'ACME'})['key']
         return s
 
 
