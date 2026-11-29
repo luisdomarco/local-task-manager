@@ -2,6 +2,11 @@
 
 All notable changes to this project are written down here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [1.9.0] — 2026-11-29
+
+- An item's Overview shows its tasks, notes and meetings as tables with their list's columns, sorted by a click on a column's name, as its Issues tab does; a phone and a goal's page keep their rows.
+- A vault's transitions.json can give moves to any type with statuses, not only the five with a table; a goal now has a cycle for agents (To do → In progress → Done, no longer To do → Done directly); and discarding a PRD or a goal no longer asks for a discard reason they have no field for.
+
 ## [1.8.0] — 2026-11-29
 
 - The app keeps a log of what goes wrong — a failed request, an error of the page, each start and stop — and Settings → Diagnostics shows it newest first with Copy, on the Mac and on the iPhone.
