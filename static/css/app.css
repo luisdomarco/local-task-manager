@@ -1579,7 +1579,8 @@ textarea.title-input { display: block; resize: none; overflow: hidden; font-fami
 .item-tabs .files-group > h4 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: var(--fs-h4); font-weight: 650; color: var(--muted-foreground); }
 .item-tabs .aim .fields { grid-template-columns: 1fr; gap: 12px; }
 /* Overview's work and records (panel.js workGroups): a group per kind, stacked as the side panel's — its name and
-   count, "+ Add …" at the right, plain rows: the id muted, the subject, the status at the right — never a second bar. */
+   count, "+ Add …" at the right, then its table as an issue kind's (.issue-group below); on a phone and on a goal's
+   page plain rows: the id muted, the subject, the status at the right — never a second bar. */
 .item-tabs .body-wrap + .work-groups { margin-top: 28px; }
 .work-groups { display: flex; flex-direction: column; gap: 8px; }
 .work-group .stack-label .tab-count { margin-left: 2px; }

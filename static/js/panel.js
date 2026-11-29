@@ -22,7 +22,7 @@ import { mdBlock } from './mdblock.js';
 import { liveLoaded } from './livemd.js';
 import { pref, saveSort, savedSort, setPref } from './prefs.js';
 import { attachmentsBody } from './attachments.js';
-import { shownKinds } from './kindgroups.js';
+import { overviewTables, shownKinds } from './kindgroups.js';
 import { groupLinks, linkIcon, shortUrl } from './linkgroups.js';
 import { quickAddBar } from './quickadd.js';
 import { isPhone, isTouch, swipeDown } from './phone.js';
@@ -920,7 +920,7 @@ function itemTabs(item, c, { work = [], groups = [] } = {}, current = null, onPi
   const tabs = [
     // Overview: its description, then its work and records in groups (Tasks, Notes, Meetings…), first.
     { key: 'description', label: item.type === 'activity' ? 'Message' : 'Overview',
-      content: [...(item.type === 'goal' ? [c.goalDescEl, goalProgressRow(item)] : [c.bodyEl]), workGroups(item, work, c.rerender)].filter(Boolean) },
+      content: [...(item.type === 'goal' ? [c.goalDescEl, goalProgressRow(item)] : [c.bodyEl]), workGroups(item, work, c.rerender, { columns: overviewTables({ type: item.type, phone: isPhone() }) })].filter(Boolean) },
     c.resolutionEl ? { key: 'resolution', label: 'Resolution', content: c.resolutionEl } : null,
     settings ? { key: 'settings', label: 'Settings', content: settings } : null,
     // Its attachments and its links, a tab each (the tab names them). Counts as numbers: a 0 shows none, as the side panel's.
@@ -1011,11 +1011,14 @@ const workClosed = new Set();
 
 /**
  * Its work and records under its description (Overview): one group per kind (childTable's `group`), stacked as the
- * side panel's, never tabs — its name and count, "+ Add …" at the right of its line, its rows: its id muted, its
- * subject, its status and priority (or its date) at the right, in workOrder; a click opens it. An empty kind is its line alone. A kind that
+ * side panel's, never tabs — its name and count, "+ Add …" at the right of its line, then its table: its list's
+ * columns, sortable, as an issue kind's (`columns`; kindgroups.js overviewTables). On a phone and on a goal's page,
+ * its rows instead: its id muted, its subject, its status and priority (or its date) at the right, in workOrder (a
+ * goal's in its own order); a click opens it. An empty kind is its line alone. A kind that
  * closes lists its open ones and offers "Show N closed"; a long one pages as the tables do (datatable.js paged: the
  * same page size, remembered per kind of table). Its name folds it, remembered per item type and kind
  * (work.fold.<item type>.<type>).
+ * `table` is a tab of groups (Issues…): only the kinds that hold something, folded as issue.fold…, and always tables.
  */
 const hasStatuses = (type) => !!TYPE_DEFS[type]?.statuses?.length;
 /** When a row of the kind happened, for its order and its date: a meeting's date (else when it last changed), the
@@ -1030,7 +1033,7 @@ function workOrder(type) {
   return (a, b) => list.indexOf(b.fields.status) - list.indexOf(a.fields.status) || latest(a, b);
 }
 
-function workGroups(item, tables, rerender, { table = false } = {}) {
+function workGroups(item, tables, rerender, { table = false, columns = table } = {}) {
   const kinds = tables.filter((t) => t?.group);
   // In a tab of groups, only the kinds that hold something (or whose quick add is open) get a group; the empty ones
   // wait on one "+ Add" line at its foot (kindgroups.js). Overview keeps all its kinds of work, empty or not.
@@ -1094,10 +1097,10 @@ function workGroups(item, tables, rerender, { table = false } = {}) {
     // Its name, a button that folds it: a chevron before it, its count after.
     const label = foldHead({ open: !folded, title: g.title, count: Number(t.count) ? t.count : null, class: 'work-fold', // its open ones
       onToggle: (open) => { setPref(foldKey, !open); rerender(); } });
-    const group = (body) => stackGroup(label, folded ? [] : body, { aside: addBtn, class: `work-group ${table ? 'issue-group' : ''} ${folded ? 'folded' : ''}` });
-    // An issue kind: its table (its columns, its sort, its pages; the closed ones, when shown, after the open), with
-    // "Show N closed" on its pager's line.
-    if (table) {
+    const group = (body) => stackGroup(label, folded ? [] : body, { aside: addBtn, class: `work-group ${columns ? 'issue-group' : ''} ${folded ? 'folded' : ''}` });
+    // As a table (an issue kind; Overview's but on a phone or a goal): its columns, its sort, its pages; the closed
+    // ones, when shown, after the open, with "Show N closed" on its pager's line.
+    if (columns) {
       return group([qa, g.archived ? h('p', { class: 'muted small work-archived', title: 'Archived items are hidden from lists and from progress' }, `${g.archived} archived, not listed`) : null,
         listed.length || more.length ? h('div', { class: 'issue-body' },
           listed.length ? dataTable({

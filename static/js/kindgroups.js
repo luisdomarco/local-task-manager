@@ -20,3 +20,11 @@ export function shownKinds(tables, adding = () => false) {
   }
   return { shown, empty };
 }
+
+/**
+ * Whether an item's Overview draws its kinds of work (tasks, notes, meetings…) as tables, with their list's columns
+ * sortable as the Issues tab's, rather than as rows. Rows stay where a table would lose something: on a phone (a
+ * table there drops all but the subject and status; two lines show more), and on a goal's page, whose items keep
+ * the owner's own order (goal_order), which a column's sort would hide. Kinds without statuses are tables too.
+ */
+export const overviewTables = ({ type, phone = false } = {}) => !phone && type !== 'goal';
