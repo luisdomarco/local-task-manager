@@ -2,6 +2,12 @@
 
 All notable changes to this project are written down here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [1.8.0] — 2026-11-29
+
+- The app keeps a log of what goes wrong — a failed request, an error of the page, each start and stop — and Settings → Diagnostics shows it newest first with Copy, on the Mac and on the iPhone.
+- A Projects vault can set its own allowed moves in .task-manager/transitions.json, over the format's; a file that is not valid is set aside with its reason in Settings → Statuses, and the guide for agents publishes the vault's moves.
+- A Projects vault can turn off gates of the engine for agents (gates_off in .task-manager/transitions.json, one id per gate); a name that is not a gate sets the file aside, and the guide for agents lists only the gates that are on.
+
 ## [1.7.0] — 2026-11-28
 
 - What you capture in the Inbox opens at once, ready to fill in.
