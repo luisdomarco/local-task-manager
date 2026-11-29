@@ -177,6 +177,21 @@ class GatesOffTest(GatesOffBase):
         sup = s.create('support', 'Slow page', {'project': 'ACME'})
         self.assertEqual(s.update(sup['key'], {'status': 'Discarded'}, **OWNER)['fields']['status'], 'Discarded')
 
+    def test_the_discard_reason_gate_is_only_of_the_types_that_keep_the_field(self):
+        """SUP-5317: a prd or a goal has no `discard_reason`, so asking an agent for one was a refusal it could never
+        meet. Every gate on, and they are discarded with none; a support ticket, in the same vault, is still asked."""
+        s = self.vault()
+        prd = s.create('prd', 'Vision', {'project': 'ACME'})
+        goal = s.create('goal', 'Ship faster', {})
+        for key in (prd['key'], goal['key']):
+            self.assertEqual(s.update(key, {'status': 'Discarded'})['fields']['status'], 'Discarded')
+        with self.assertRaises(StoreError):
+            discard_reason(s)()
+        row = next(ts for g, ts, *_ in rules.GATE_ROWS if g == 'discard_reason')
+        self.assertEqual(set(row), rules.DISCARD_REASON_TYPES)
+        self.assertNotIn('prd', row)
+        self.assertNotIn('goal', row)
+
     def test_a_project_s_discard_reason_is_the_same_gate(self):
         for cfg, refused in ((None, True), ({'gates_off': ['discard_reason']}, False)):
             with self.subTest(cfg=cfg):

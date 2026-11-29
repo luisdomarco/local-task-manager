@@ -122,8 +122,10 @@ class GatesTest(GuideBase):
     def test_a_row_drawn_from_a_gate_s_own_constant_follows_it(self):
         by = {reached: ts for ts, reached, _ in rules.CONDITIONS}
         self.assertEqual(set(by['OnHold']), rules.HOLDABLE)
-        discardable = {t for t, m in rules.TRANSITIONS.items() if any('Discarded' in to for to in m.values())}
-        self.assertEqual(set(by['Discarded']), discardable | {'project'})
+        # SUP-5317: the types that keep the field, read from their properties; a prd or a goal could never meet it.
+        keep = {name for name, t in self.s.structure.types.items() if any(p['key'] == 'discard_reason' for p in t.props)}
+        self.assertEqual(set(by['Discarded']), keep)
+        self.assertEqual(keep, {'initiative', 'project', 'story', 'support'})
         self.assertEqual(next(ts for ts, r, n in rules.CONDITIONS if 'serial' in n), rules.SERIAL)
 
     def test_the_moves_published_are_the_vault_s_own(self):
@@ -134,6 +136,23 @@ class GatesTest(GuideBase):
         row = next(ln for ln in moves.splitlines() if ln.startswith('| `support` |'))
         self.assertIn('ToDo → Backlog, Discarded, InProgress, Review', row)
         self.assertIn('Backlog → Discarded, InProgress, ToDo', row)  # a row not given stays the factory's
+
+    def test_a_type_with_no_table_that_its_vault_gives_one_is_published_and_leaves_the_free_row(self):
+        """SUP-5317: an error with rows of this vault has its moves said, and is no longer "any status to any other";
+        a type that still has none stays in that row."""
+        def free_and_rows():
+            moves = self.section(agentsmd.render(self.s.agents_info()), '## Moves between statuses')
+            return (next(ln for ln in moves.splitlines() if 'any status to any other' in ln),
+                    [ln for ln in moves.splitlines() if ln.startswith('| `error` |')])
+        free, rows = free_and_rows()
+        self.assertIn('`error`', free)
+        self.assertEqual(rows, [])
+        with open(self.path('.task-manager/transitions.json'), 'w', encoding='utf-8') as f:
+            json.dump({'transitions': {'error': {'open': ['mitigated'], 'mitigated': ['resolved']}}}, f)
+        free, rows = free_and_rows()
+        self.assertNotIn('`error`', free)
+        self.assertIn('`task`', free)
+        self.assertEqual(rows, ['| `error` | open → mitigated · mitigated → resolved |'])
 
     def test_a_type_turned_off_leaves_the_moves_and_the_conditions(self):
         s = Store(self.root, None, 'ticketing', enforce_structure=True, disabled_types=('hotfix',))

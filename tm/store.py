@@ -4328,7 +4328,8 @@ class Store:
         try:
             with open(path, encoding='utf-8') as f:
                 own, off = self._check_transitions(json.load(f), base)
-            rules, error = ({t: {**rows, **own.get(t, {})} for t, rows in base.items()}, off), ''
+            # The structure's tables with the vault's rows over them, and the tables of the types it gives one (SUP-5317).
+            rules, error = ({t: {**base.get(t, {}), **own.get(t, {})} for t in [*base, *(t for t in own if t not in base)]}, off), ''
         except (OSError, ValueError) as e:  # not JSON (a ValueError too), or not what the file must say
             rules, error = none, f'{META_DIR}/{TRANSITIONS_FILE} is not valid ({e}): the default moves are used, and every gate'
         self.transitions_error = error
@@ -4337,9 +4338,11 @@ class Store:
 
     def _check_transitions(self, cfg, base):
         """A transitions.json, checked whole: ({type: {from: {to…}}}, frozenset of gates off), or a ValueError saying the
-        first thing wrong. Only a type that has a table of moves can be given rows (any other moves freely, and a table
-        for it would say otherwise); every status named must be one the type has; every gate named must be one of the
-        structure's. A type turned off in this vault keeps its rows, for when it comes back. Both keys are optional."""
+        first thing wrong. Any type with statuses of its own can be given rows (SUP-5317): one with a table of the
+        structure's has those rows replaced, one with none gets a table, and then binds an agent; one with no statuses
+        has no moves to give. Every status named must be one the type has; every gate named must be one of the
+        structure's. A structure that keeps no tables (base empty: the folder-per-type ones) takes no rows. A type
+        turned off in this vault keeps its rows, for when it comes back. Both keys are optional."""
         if not isinstance(cfg, dict):
             raise ValueError('expected an object, {"transitions": {type: {from: [to, …]}}, "gates_off": [gate, …]}')
         extra = sorted(set(cfg) - {'transitions', 'gates_off'})
@@ -4357,12 +4360,16 @@ class Store:
             raise ValueError('"transitions" must be an object, {type: {from: [to, …]}}')
         out = {}
         for t, rows in table.items():
-            if t not in base:
-                has = ', '.join(sorted(base)) or 'none'
-                raise ValueError(f'{t} has no table of moves to change (the types that have one: {has})')
+            if not base:
+                raise ValueError(f'{t}: this structure keeps no moves between statuses')
+            td = self.structure.types.get(t) or self.full_structure.types.get(t)
+            if td is None:
+                raise ValueError(f'{t} is not a type (the types: {", ".join(sorted(self.full_structure.types))})')
+            if not td.statuses:
+                raise ValueError(f'{t} has no statuses, so no moves to give it')
             if not isinstance(rows, dict):
                 raise ValueError(f'{t}: expected {{from: [to, …]}}')
-            known = (self.structure if t in self.structure.types else self.full_structure).statuses_of(t)
+            known = td.statuses
             for frm, tos in rows.items():
                 if frm not in known:
                     raise ValueError(f'{t}: {frm} is not one of its statuses ({", ".join(known)})')

@@ -17,7 +17,7 @@ from datetime import date, timedelta
 from ...frontmatter import split as fm_split
 from ..kinds import KIND_KEY, KINDS, LEGACY_KIND_KEY, NEW_KIND, initiative_kind_of, project_delivers, widens
 from . import specs
-from .definition import CLOSED, EXECUTION_MODES, LEVELS
+from .definition import CLOSED, EXECUTION_MODES, LEVELS, PROPS
 
 DEFAULT_DUE_DAYS = {'C1': 0, 'C2': 7, 'C3': 30}
 LEVEL_PRIORITY = {'C1': 'P0', 'C2': 'P1', 'C3': 'P2'}  # a promoted support ticket's initiative
@@ -44,7 +44,17 @@ TRANSITIONS = {
                'OnHold': {'ToDo', 'InProgress', 'Review'}, 'Done': {'InProgress'}, 'Discarded': {'ToDo'}},
     'prd': {'Backlog': {'Review', 'Discarded'}, 'Review': {'Done', 'Backlog', 'Discarded'}, 'ToDo': {'Review', 'Discarded'},
             'InProgress': {'Review'}, 'OnHold': {'Backlog', 'Review'}, 'Done': {'Discarded', 'Review'}, 'Discarded': {'Backlog'}},
+    # A table is the shape of a type's cycle (which moves make sense), not what an agent may do: who closes a goal is
+    # the contract's, not the engine's (SUP-5317). A goal is worked before it is met, so ToDo → Done is not a move.
+    'goal': {'ToDo': {'InProgress', 'Discarded'}, 'InProgress': {'Done', 'Discarded', 'ToDo'}, 'Done': {'InProgress'},
+             'Discarded': {'ToDo'}},
 }
+# Left without a table of their own, on purpose (SUP-5317): a `project` is a place, not a bet (_check_project_discard);
+# a `spec` has its gate into `active`; an `error`, an `agent` and an `entity` are records or lifecycles a vault can give
+# moves in its own transitions.json. Any type with statuses can be given rows there (Store._check_transitions).
+# The types that keep a `discard_reason` (their fields, PROPS): only those are asked for one when discarded. A type
+# without the field (a prd, a goal) could never meet that gate.
+DISCARD_REASON_TYPES = frozenset(t for t, props in PROPS.items() if any(p.get('key') == 'discard_reason' for p in props))
 HOLDABLE = {'initiative', 'story', 'support', 'hotfix', 'prd'}
 # What a serial project runs one at a time: the work itself, never the initiative that groups it.
 SERIAL = ('story', 'support', 'hotfix', 'prd')
@@ -61,8 +71,7 @@ _WIDER = 'a wider `initiative_kind`'
 GATE_ROWS = (
     ('on_hold_reason', tuple(sorted(HOLDABLE)), 'OnHold', 'from any open status, with `on_hold.why`'),
     ('on_hold_resume', tuple(sorted(HOLDABLE)), 'OnHold', '`on_hold.resume_when` (what brings it back)'),
-    ('discard_reason', tuple(sorted({t for t, m in TRANSITIONS.items() if any('Discarded' in to for to in m.values())} | {'project'})),
-     'Discarded', 'a `discard_reason`'),
+    ('discard_reason', tuple(sorted(DISCARD_REASON_TYPES)), 'Discarded', 'a `discard_reason`'),
     ('hotfix_rollback', ('hotfix',), 'InProgress', 'its `rollback_plan`'),
     ('hotfix_postmortem', ('hotfix',), 'Done', 'its post-mortem: `postmortem` linked to an error record'),
     ('initiative_ready', ('initiative',), _FRESH, 'its `objective`; unless it is `simple`, its `size`, `regime` and at least one story'),
@@ -221,6 +230,10 @@ def on_update(store, it, values, r, stamp, by='agent'):
         # The kind it said before kinds moved to initiatives is what its initiatives that say none read: kept as it is.
         if LEGACY_KIND_KEY in values and str(values[LEGACY_KIND_KEY] or '').strip() != str(f.get(LEGACY_KIND_KEY) or '').strip():
             raise _err(f'{LEGACY_KIND_KEY} is kept as it is: each initiative says its own kind ({KIND_KEY})')
+        # No table of the factory's; one its vault gave it (transitions.json) binds an agent as any other type's.
+        new_status = values.get('status')
+        if by == 'agent' and new_status and new_status != f.get('status') and moves_of(store, t):
+            _check_transition(store, it, new_status, {**f, **values}, r, off)
         _check_project_discard(values, f, by, off)
         return _project_settings(values)
     if t == 'initiative' and KIND_KEY in values:  # what it is: only widened (simple → product or system)
@@ -269,7 +282,8 @@ def on_update(store, it, values, r, stamp, by='agent'):
         wrong = specs.problems(store.read(it['key'])['body'])
         if wrong:
             raise _err(f"a spec is active only with valid requirements: {'; '.join(wrong[:3])}")
-    if new_status and new_status != f.get('status') and t in TRANSITIONS:
+    # The vault's table, not the factory's: a type with none in either (a task, an error…) moves freely (SUP-5317).
+    if new_status and new_status != f.get('status') and moves_of(store, t):
         if by == 'agent':
             _check_transition(store, it, new_status, {**f, **values}, r, off)
         if t == 'support' and new_status == 'Discarded':
@@ -282,7 +296,8 @@ def _check_project_discard(values, f, by, off=frozenset()):
     """Discarding a project says why (SUP-408), and that is the only gate it gets.
 
     A project is NOT in `TRANSITIONS`, deliberately, so `_check_transition` — where the same gate lives for every
-    other type — never runs for one. That is why this exists as a check of its own rather than a row in the graph:
+    other type — never runs for one unless its vault gives it moves of its own (transitions.json, SUP-5317). That is
+    why this exists as a check of its own rather than a row in the graph:
 
     - a project is a place, not a bet (`_follow_initiatives`), so it has no lifecycle to walk and no edges anyone has
       specified. Putting it in the graph would mean deciding some thirty edges between its six statuses with no
@@ -342,7 +357,11 @@ def moves_of(store, t):
 def _check_transition(store, it, new, f, r, off=frozenset()):
     """An agent's move: the vault's table of moves (moves_of), then every gate of what is reached that the vault has
     not turned off (`off`, gates_off: each check names its id from GATE_ROWS)."""
-    t, old = it['type'], it['fields'].get('status') or 'Backlog'
+    t = it['type']
+    # A note with no status is in its type's first one (a goal's is ToDo, not Backlog), as the app draws it.
+    structure = getattr(store, 'structure', None)
+    first = structure.statuses_of(t)[0] if structure is not None and structure.statuses_of(t) else 'Backlog'
+    old = it['fields'].get('status') or first
     allowed = moves_of(store, t).get(old, set())
     if new == 'OnHold' and old in OPEN and t in HOLDABLE:
         hold = f.get('on_hold') if isinstance(f.get('on_hold'), dict) else {}
@@ -355,7 +374,8 @@ def _check_transition(store, it, new, f, r, off=frozenset()):
         return
     if new not in allowed:
         raise _err(f'a {t} cannot go from {old} to {new} (from {old}: {", ".join(sorted(allowed)) or "nowhere"})')
-    if new == 'Discarded' and 'discard_reason' not in off and not str(f.get('discard_reason') or '').strip():
+    if (new == 'Discarded' and t in DISCARD_REASON_TYPES and 'discard_reason' not in off
+            and not str(f.get('discard_reason') or '').strip()):
         raise _err('discarding needs a discard reason')
     if t == 'hotfix' and new == 'InProgress' and 'hotfix_rollback' not in off and not str(f.get('rollback_plan') or '').strip():
         raise _err('a hotfix needs its rollback plan before work starts')

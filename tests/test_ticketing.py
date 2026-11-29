@@ -512,7 +512,10 @@ class VaultTransitionsTest(TicketingBase):
             'not JSON': ('{"transitions": {', 'not valid'),
             'a status the type does not have': ({'transitions': {'support': {'ToDo': ['Review', 'Shipped']}}}, 'Shipped is not one of its statuses'),
             'a from status it does not have': ({'transitions': {'support': {'Limbo': ['Review']}}}, 'Limbo is not one of its statuses'),
-            'a type with no table': ({'transitions': {'task': {'Backlog': ['Done']}}}, 'task has no table of moves'),
+            'a type with no statuses': ({'transitions': {'prompt': {'ToDo': ['Done']}}}, 'prompt has no statuses'),
+            'a type the structure does not have': ({'transitions': {'ticket': {'ToDo': ['Done']}}}, 'ticket is not a type'),
+            'a status a type with no table does not have': ({'transitions': {'error': {'open': ['Done']}}},
+                                                            'Done is not one of its statuses (open, mitigated, resolved)'),
             'a key it does not know': ({'transitions': {}, 'gates': []}, 'gates is not a key it knows'),
             'a row that is not a list': ({'transitions': {'support': {'ToDo': 'Review'}}}, 'expected a list of statuses'),
         }
@@ -546,6 +549,75 @@ class VaultTransitionsTest(TicketingBase):
         with self.assertRaises(StoreError):
             self.s.update(sup['id'], {'status': 'ToDo'})
         self.assertEqual(self.s.update(sup['id'], {'status': 'ToDo'}, by='owner')['fields']['status'], 'ToDo')
+
+    def test_a_type_with_statuses_and_no_table_moves_freely_until_its_vault_gives_it_one(self):
+        """SUP-5317: the guard asks the vault's table (moves_of), not the factory's; any type with statuses takes rows."""
+        err = self.s.create('error', 'Worker down', {'project': 'ECD'})
+        task = self.s.create('task', 'Cache the deps', {'project': 'HB'})
+        self.assertNotIn('error', rules.TRANSITIONS)
+        # No file: an error and a task go anywhere, as before.
+        self.assertEqual(self.s.update(err['id'], {'status': 'resolved'})['fields']['status'], 'resolved')
+        self.s.update(err['id'], {'status': 'open'})
+        self.own({'transitions': {'error': {'open': ['mitigated'], 'mitigated': ['resolved', 'open']}}})
+        self.assertEqual(self.s.vault_transitions()['error'], {'open': {'mitigated'}, 'mitigated': {'resolved', 'open'}})
+        self.assertEqual(self.s.status_config()['transitions_error'], '')
+        with self.assertRaises(StoreError) as cm:
+            self.s.update(err['id'], {'status': 'resolved'})  # an agent's error is mitigated before it is resolved here
+        self.assertIn('cannot go from open to resolved (from open: mitigated)', str(cm.exception))
+        self.assertEqual(self.s.update(err['id'], {'status': 'mitigated'})['fields']['status'], 'mitigated')
+        self.assertEqual(self.s.update(err['id'], {'status': 'resolved'})['fields']['status'], 'resolved')
+        with self.assertRaises(StoreError):  # a status it gives no row: nowhere
+            self.s.update(err['id'], {'status': 'open'})
+        self.assertEqual(self.s.update(err['id'], {'status': 'open'}, by='owner')['fields']['status'], 'open')
+        # A type it gives no rows still moves freely.
+        self.assertEqual(self.s.update(task['id'], {'status': 'Done'})['fields']['status'], 'Done')
+
+    def test_a_project_s_moves_from_its_vault_bind_an_agent_and_its_discard_gate_stays(self):
+        """A project has no factory table (a place, not a bet), and returns early in on_update: a vault's rows for it
+        must not be accepted and then never applied."""
+        self.own({'transitions': {'project': {'Backlog': ['ToDo', 'Discarded']}}})
+        with self.assertRaises(StoreError) as cm:
+            self.s.update(self.hb['key'], {'status': 'Done'})
+        self.assertIn('a project cannot go from Backlog to Done', str(cm.exception))
+        with self.assertRaises(StoreError) as cm:
+            self.s.update(self.hb['key'], {'status': 'Discarded'})
+        self.assertIn('discard reason', str(cm.exception))
+        self.assertEqual(self.s.update(self.hb['key'], {'status': 'Discarded', 'discard_reason': 'merged'})['fields']['status'],
+                         'Discarded')
+        os.remove(os.path.join(self.root, '.task-manager', 'transitions.json'))
+        self.assertEqual(self.s.update(self.ecd['key'], {'status': 'Done'})['fields']['status'], 'Done')  # no rows: free
+
+    def test_a_goal_walks_its_cycle(self):
+        """SUP-5317: the goal's factory table, the shape of its cycle; and its discard asks for no reason it has no
+        field for (nor a prd's)."""
+        self.assertEqual(rules.TRANSITIONS['goal'], {'ToDo': {'InProgress', 'Discarded'}, 'InProgress': {'Done', 'Discarded', 'ToDo'},
+                                                     'Done': {'InProgress'}, 'Discarded': {'ToDo'}})
+        goal = self.s.create('goal', 'Ship faster', {})
+        self.assertEqual(goal['fields']['status'], 'ToDo')
+        for to in ('InProgress', 'ToDo', 'InProgress', 'Done', 'InProgress', 'Discarded', 'ToDo'):
+            self.assertEqual(self.s.update(goal['key'], {'status': to})['fields']['status'], to)
+        with self.assertRaises(StoreError):
+            self.s.update(goal['key'], {'status': 'Done'})
+        self.assertNotIn('discard_reason', self.s.structure.allowed_fields('goal'))
+        prd = self.s.create('prd', 'Vision', {'project': 'ECD'})
+        self.assertNotIn('discard_reason', self.s.structure.allowed_fields('prd'))
+        self.assertEqual(self.s.update(prd['key'], {'status': 'Discarded'})['fields']['status'], 'Discarded')
+        # A type that keeps the field still asks for it.
+        sup = self.s.create('support', 'Algo', {'project': 'HB'})
+        with self.assertRaises(StoreError) as cm:
+            self.s.update(sup['id'], {'status': 'Discarded'})
+        self.assertIn('discard reason', str(cm.exception))
+        # A goal whose note says no status is in its first one, ToDo (not Backlog, which a goal does not have).
+        bare = self.s.create('goal', 'Hire', {})
+        path = os.path.join(self.root, bare['path'])
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text.replace('\nstatus_goal: ToDo', ''))
+        self.assertEqual(self.s.update(bare['key'], {'status': 'InProgress'})['fields']['status'], 'InProgress')
+        # A goal the vault gives rows of its own: they replace the factory's, as any other type's.
+        self.own({'transitions': {'goal': {'ToDo': ['InProgress', 'Discarded', 'Done']}}})
+        self.assertEqual(self.s.update(goal['key'], {'status': 'Done'})['fields']['status'], 'Done')
 
 
 class StartingWorkTest(unittest.TestCase):
@@ -930,7 +1002,10 @@ class GoalTest(TicketingBase):
         self.assertNotIn('project:', text)
         self.assertEqual(self.s.read(goal['key'])['fields']['description'], 'Pay on one page.\nDrop-off under 40%.')
         before = text
-        out = self.s.update(goal['key'], {'status': 'Done'})
+        with self.assertRaises(StoreError) as cm:  # SUP-5317: a goal is worked before it is met, for an agent
+            self.s.update(goal['key'], {'status': 'Done'})
+        self.assertIn('a goal cannot go from ToDo to Done', str(cm.exception))
+        out = self.s.update(goal['key'], {'status': 'Done'}, by='owner')  # the owner moves freely
         self.assertEqual(self.changed_keys(before, read(self.root, out['path'])) - {'updated_date'}, {'status_goal', 'status_log'})
         self.assertTrue(out['fields']['completed_at'])
         with self.assertRaises(StoreError):
