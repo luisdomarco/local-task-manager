@@ -21,7 +21,7 @@ of as many shapes as it had template versions:
 | before 2026-10-20 | `{{living_specs}}` unsubstituted in its body, `![[.base#Open]]` (an empty name) | — |
 | before 2026-11-07 | — | `area`, `objective` |
 | before 2026-11-14 | `project_kind`, `enabled_types` | — |
-| any, until this fix | `living_specs`, `areas`, `related_initiatives` | — |
+| any, until SUP-391 | `living_specs`, `areas`, `related_initiatives` | — |
 
 The two defects in the body come from two commits: `{{project}}` resolved to the empty string for a project until
 `daa9fdd` (2026-10-20), and the body stopped using `{{living_specs}}` in `dbe8973` the same day — `fill` leaves a
@@ -31,6 +31,12 @@ placeholder it does not know exactly as it is.
 
 Changed, in a project note only:
 
+- **`project_kind` goes** (STY-5370). It said what every initiative of the project was, back when a kind lived on the
+  project. Since STY-5368 nothing reads it: an initiative's kind is in its own note, and one that says none reads
+  Simple. The app refuses to change the key, so this is the only way it leaves a note.
+  **Run this only against an engine that no longer reads it** (`:3200`'s `/api/structure` has `new_kind` and no
+  `delivery_settings`): with an older one, taking the key away stops a project whose initiatives do not deliver from
+  receiving support tickets and hotfixes.
 - **`enabled_types`, `areas`, `living_specs` and `related_initiatives` go.** No code reads any of them on a project:
   what a project holds follows from its initiatives' kinds (`tm/structures/kinds.py`), the closed list of areas was
   never implemented, the specs are the Spec items in the project's `Specs/` folder, and a link to another note is a
@@ -46,9 +52,10 @@ Changed, in a project note only:
 - **A body line still holding `{{living_specs}}`** takes the value that note's own `living_specs` had, so the path is
   kept as text before the key goes.
 
-Not changed: every other key, its order and its `#` comment; `project_kind` (a project from before kinds moved to
-initiatives says one, and its initiatives that say none read it); the rest of the body; every file that is not a
-project note. Nothing is created, renamed or deleted.
+Not changed: every other key, its order and its `#` comment; the rest of the body; every file that is not a project
+note — the copies a vault may hold under `.claude/worktrees/` or `.task-manager/trash/` included, because the notes
+are found through the Store (`project_notes` → `store.items()`), never by walking the disk. Nothing is created,
+renamed or deleted.
 
 ## 3. Before anything
 

@@ -10,6 +10,11 @@ A project's frontmatter is written from `tm/structures/ticketing/templates/Ticke
 changed four times between 2026-10-17 and 2026-11-14 while the notes already on disk were never revisited. So a vault
 holds projects of as many shapes as it had template versions. This brings every one to today's:
 
+* `project_kind` goes (STY-5370). It said what every initiative of the project was, back when a kind lived on the
+  project; since STY-5368 nothing reads it — an initiative's kind is in its own note, and one that says none reads
+  Simple. The app refuses to change it, so the only way it leaves a note is here. Run this **after** deploying the
+  engine that stopped reading it: before that, removing it takes support tickets and hotfixes away from the projects
+  whose initiatives do not deliver.
 * `enabled_types`, `areas`, `living_specs` and `related_initiatives` go. No code reads any of them on a project:
   what a project holds follows from its initiatives' kinds (tm/structures/kinds.py), the closed list of areas was
   never implemented, the specs are the `Spec` items in the project's `Specs/` folder, and a link to another note is
@@ -50,9 +55,10 @@ from tm.fsutil import atomic_write, vault_lock  # noqa: E402
 from tm.store import Store  # noqa: E402
 
 STRUCTURE = 'ticketing'
-# Written by the template until 2026-11-14 (`enabled_types`) or until this fix (the other three); no code reads any
-# of them on a project (`premise_max_age_days`, which rules.py does read, is declared instead and stays).
-RETIRED = ('enabled_types', 'areas', 'living_specs', 'related_initiatives')
+# Written by the template until 2026-11-14 (`enabled_types`, `project_kind`) or until SUP-391 (the other three); no
+# code reads any of them on a project (`premise_max_age_days`, which rules.py does read, is declared instead and
+# stays).
+RETIRED = ('enabled_types', 'areas', 'living_specs', 'related_initiatives', 'project_kind')
 # Fields of the app a project has carried since 2026-11-07, missing from every note written before it.
 ADDED = ('area', 'objective')
 PLACEHOLDER_RE = re.compile(r'\{\{([^}]*)\}\}')

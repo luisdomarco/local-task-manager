@@ -109,13 +109,14 @@ class ShippedTextsTest(unittest.TestCase):
         self.assertNotIn('project', UNDECLARED)
 
     def test_the_retired_keys_are_written_nowhere(self):
-        # No code reads any of them on a project: `enabled_types` (what a project holds follows from its initiatives'
-        # kinds since 2026-11-14), `areas` (the closed list of areas was never implemented), `living_specs` (the specs
-        # are in `Specs/`), `related_initiatives` (a link kept before the app had relations; still a property of the
-        # owner's own Obsidian notes, which a project note does not take part in). The one key a rule does read,
-        # `premise_max_age_days`, is declared instead and stays in the template.
+        # No code reads any of them on a project: `project_kind` (an initiative's kind is in its own note since
+        # STY-5368), `enabled_types` (a project takes every type of its folders), `areas` (the closed list of areas
+        # was never implemented), `living_specs` (the specs are in `Specs/`), `related_initiatives` (a link kept
+        # before the app had relations; still a property of the owner's own Obsidian notes, which a project note does
+        # not take part in). The one key a rule does read, `premise_max_age_days`, is declared instead and stays in
+        # the template.
         for what, text in self.texts():
-            for key in ('enabled_types', 'areas', 'living_specs', 'related_initiatives'):
+            for key in ('project_kind', 'enabled_types', 'areas', 'living_specs', 'related_initiatives'):
                 self.assertNotRegex(text, rf'(?m)^{key}:', f'{what} still writes {key}')
 
     def test_a_shipped_text_only_uses_placeholders_new_file_fills(self):
@@ -240,10 +241,11 @@ class MigrationTest(unittest.TestCase):
     def test_a_note_from_before_becomes_the_shape_of_one_created_today(self):
         new, changed, left = self.migrated(OLD_SHAPE)
         keys = list(fm.parse(fm.split(new)[0]))
-        self.assertEqual(keys, ['fileClass', 'project_key', 'project_kind', 'repo', 'premise_max_age_days', 'tags',
+        self.assertEqual(keys, ['fileClass', 'project_key', 'repo', 'premise_max_age_days', 'tags',
                                 'creation_date', 'updated_date', 'area', 'objective'])
         self.assertEqual(left, [])
         self.assertIn('enabled_types dropped', changed)
+        self.assertIn('project_kind dropped', changed)  # the kind lives on each initiative (STY-5370)
 
     def test_it_keeps_every_other_byte(self):
         new, _, _ = self.migrated(OLD_SHAPE)
@@ -284,6 +286,87 @@ class MigrationTest(unittest.TestCase):
             text = f.read()
         new, changed, left = self.migrated(text)
         self.assertEqual((new, changed, left), (text, [], []))
+
+
+class MigrationRunTest(unittest.TestCase):
+    """The migrator end to end on a vault of its own: plan, apply, the digest guard and what it does not reach.
+
+    Every case writes a project note by hand with `project_kind` in it, which is the only way to have one now: the
+    template stopped writing it (STY-5369) and the app refuses to change it (`rules.py on_update`)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        for d in ROOT_FOLDERS:
+            os.makedirs(os.path.join(self.root, d))
+        self.s = Store(self.root, structure='ticketing', enforce_structure=True)
+        self.it = self.s.create('project', 'Alpha One', {'project_key': 'ALP'})
+        self.path = os.path.join(self.root, self.it['path'])
+        self.before = self.read().replace('\nrepo:', '\nproject_kind: product    # a kind, from before\nrepo:', 1)
+        self.write(self.before)
+
+    def read(self, path=None):
+        with open(path or self.path, encoding='utf-8') as f:
+            return f.read()
+
+    def write(self, text, path=None):
+        with open(path or self.path, 'w', encoding='utf-8') as f:
+            f.write(text)
+
+    def run_cli(self, *argv):
+        """→ (exit code, everything it said): a refusal goes to stderr, the plan and the diff to `out`."""
+        from tools import migrate_project_keys as m
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = m.main([*argv], out=out)
+        return code, out.getvalue() + err.getvalue()
+
+    def digest(self):
+        code, out = self.run_cli('--plan', self.root)
+        self.assertEqual(code, 0, out)
+        return out.strip().rsplit('digest: ', 1)[1].split()[0], out
+
+    def test_plan_says_what_would_change_and_writes_nothing(self):
+        digest, out = self.digest()
+        self.assertIn('project_kind dropped', out)
+        self.assertIn('-project_kind: product', out)  # the diff of the bytes
+        self.assertTrue(digest)
+        self.assertEqual(self.read(), self.before)  # untouched
+
+    def test_apply_drops_the_key_with_its_comment_and_keeps_every_other_byte(self):
+        digest, _ = self.digest()
+        code, out = self.run_cli('--apply', self.root, '--digest', digest)
+        self.assertEqual(code, 0, out)
+        after = self.read()
+        self.assertNotIn('project_kind', after)  # the key and its trailing `# a kind, from before`
+        self.assertEqual(after, self.before.replace('project_kind: product    # a kind, from before\n', ''))
+        self.assertEqual(self.run_cli('--check', self.root)[0], 0)
+        self.assertTrue(self.s.check()['ok'], self.s.check())
+
+    def test_a_digest_that_is_not_this_plans_writes_nothing(self):
+        code, out = self.run_cli('--apply', self.root, '--digest', 'not-the-one')
+        self.assertEqual(code, 2)
+        self.assertIn('the vault changed since --plan', out)
+        self.assertEqual(self.read(), self.before)
+
+    def test_check_fails_while_a_note_still_says_it(self):
+        code, out = self.run_cli('--check', self.root)
+        self.assertEqual(code, 1)
+        self.assertIn('ALP', out)
+
+    def test_a_copy_of_the_vault_inside_the_vault_is_not_touched(self):
+        """The notes are found through the Store, not by walking the disk: a vault that holds a git worktree of
+        itself (`.claude/worktrees/…`) or a trashed project keeps those copies exactly as they are."""
+        for rel in (os.path.join('.claude', 'worktrees', 'wip', 'Alpha One'),
+                    os.path.join('.task-manager', 'trash', '20260101-000000-00 Alpha One.md.folder')):
+            os.makedirs(os.path.join(self.root, rel), exist_ok=True)
+            self.write(self.before, os.path.join(self.root, rel, '00 Alpha One.md'))
+        digest, _ = self.digest()
+        self.assertEqual(self.run_cli('--apply', self.root, '--digest', digest)[0], 0)
+        for rel in (os.path.join('.claude', 'worktrees', 'wip', 'Alpha One', '00 Alpha One.md'),
+                    os.path.join('.task-manager', 'trash', '20260101-000000-00 Alpha One.md.folder', '00 Alpha One.md')):
+            self.assertEqual(self.read(os.path.join(self.root, rel)), self.before, rel)
 
 
 if __name__ == '__main__':
