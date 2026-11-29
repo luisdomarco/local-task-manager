@@ -1,7 +1,6 @@
 ---
 fileClass: Ticket Project
 project_key: OPS                # 2-4 capital letters, unique in the vault: ACME, OPS, WEB…
-project_kind: system                   # product | system | simple — fixed once made (tm/structures/kinds.py)
 repo: "~/github/…"                     # where the code lives
 managed_by: "~/github/…/.claude"       # the system whose agents execute this project's tickets
 area: ""                               # the area the project itself belongs to

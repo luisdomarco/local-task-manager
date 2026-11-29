@@ -494,13 +494,13 @@ def _apply(plan, store, items, days, by_id, target, rewrite_bodies):
     # The projects: a note from the template (a Tasks project's text and fields carried over) and its type folders.
     smap = plan.get('status_map') or {}
     for key, p in projects.items():
-        kind = KINDS[p['kind']]
         src = src_projects.get(p.get('from'))
         vals = item_values(src, ids, None, tasks_projects, by_id, smap) if src else {}
         vals.pop('aliases', None)
         rel, text = codec.new_file('project', p['name'], vals, text_of(body_of(store, src)) if src else '', r, None, stamp)
-        # The kind its initiatives read (each says none): the project's folders are made with their first file.
-        text = fm.patch(text, {'project_key': key, 'project_kind': kind.id, **({'aliases': [src['id']]} if src else {})})
+        # Its key, and nothing of the kind: the plan's kind goes on each initiative below, where a kind lives. A
+        # project's folders are made with their first file.
+        text = fm.patch(text, {'project_key': key, **({'aliases': [src['id']]} if src else {})})
         written += _write(target, rel, text)
 
     # Every other item: its template's frontmatter, patched with its fields; its body as it was.
@@ -508,7 +508,7 @@ def _apply(plan, store, items, days, by_id, target, rewrite_bodies):
         t = it['type']
         nid = ids.get(it['id'], it['id'])
         vals = item_values(it, ids, project_of(it), tasks_projects, by_id, smap)
-        if t == 'initiative' and project_of(it) in projects:  # what it is: its project's kind, as the plan says it
+        if t == 'initiative' and project_of(it) in projects:  # what it is: the kind the plan gave its project
             vals['initiative_kind'] = projects[project_of(it)]['kind']
         if 'sidebar' in REGISTRY[TARGET].types[t].fields:
             # Written here because this does not go through `Store.create` (tm/store.py `_create_coded`): a file

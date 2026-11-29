@@ -1,7 +1,6 @@
 ---
 fileClass: Ticket Project
 project_key: MOVE               # 2-4 capital letters, unique in the vault: ACME, OPS, WEB…
-project_kind: simple                   # product | system | simple — fixed once made (tm/structures/kinds.py)
 area: ""                               # the area the project itself belongs to
 objective: ""                          # the observable end state that allows this project to close
 premise_max_age_days: 14               # gate Backlog→ToDo fails if premise_verified is older

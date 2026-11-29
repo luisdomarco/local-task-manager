@@ -109,7 +109,9 @@ class InitiativesVaultTest(Base):
         note = head(self.dst, find(self.dst, 'NOTE-0001'))
         self.assertTrue(note['related_to'].startswith('[['))
         project = head(self.dst, os.path.join('Pricing', '00 Pricing.md'))
-        self.assertEqual((project['project_key'], project['project_kind']), ('GEN', 'product'))
+        self.assertEqual(project['project_key'], 'GEN')
+        self.assertNotIn('project_kind', project)  # a kind lives on each initiative, never on the project (STY-5369)
+        self.assertEqual(head(self.dst, find(self.dst, 'GEN-INI-0001'))['initiative_kind'], 'product')
         self.assertTrue(os.path.isdir(os.path.join(self.dst, 'Pricing', 'Stories')))
         self.assertTrue(os.path.isfile(os.path.join(self.dst, 'Docs', 'Handbook', 'Pricing principles.md')))
 
@@ -339,8 +341,9 @@ class TasksVaultTest(Base):
         self.apply(confirm(plan))
         self.assertEqual(self.check(plan), [])
         note = head(self.dst, os.path.join('Operations', '00 Operations.md'))
-        self.assertEqual((note['project_key'], note['project_kind'], note['priority'], note['aliases']),
-                         ('OPS', 'simple', 'P1', [self.prj['id']]))
+        self.assertEqual((note['project_key'], note['priority'], note['aliases']), ('OPS', 'P1', [self.prj['id']]))
+        self.assertNotIn('project_kind', note)
+        self.assertEqual(head(self.dst, find(self.dst, 'OPS-INI-0001'))['initiative_kind'], 'simple')
         self.assertIn('Keep it running.', read(self.dst, os.path.join('Operations', '00 Operations.md')))
         ini = head(self.dst, find(self.dst, 'OPS-INI-0001'))
         self.assertEqual((ini['priority'], ini['project']), ('P0', '[[00 Operations]]'))

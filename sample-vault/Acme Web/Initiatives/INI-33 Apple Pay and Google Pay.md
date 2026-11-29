@@ -3,6 +3,7 @@ fileClass: Ticket Initiative
 id: 33                             # its number, drawn INI-<n>, assigned by the capability
 aliases: []                            # its ids from before short ids: [ACME-INI-001]
 name: "apple-pay-and-google-pay"
+initiative_kind: product                # product · system · simple — only widens (tm/structures/kinds.py)
 project: "[[00 Acme Web]]"
 status_ticket: "2. ToDo"               # only via tickets_move
 status_log: [{"date": "2026-11-09", "from": "1. Backlog", "to": "2. ToDo", "by": "owner"}] # [{date, from, to, by}] — written by the capability
