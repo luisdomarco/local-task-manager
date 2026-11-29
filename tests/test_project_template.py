@@ -22,7 +22,8 @@ import tempfile
 import unittest
 
 from tm import frontmatter as fm
-from tm.store import Store
+from tm.fsutil import vault_lock
+from tm.store import META_DIR, Store
 from tm.structures import get as get_structure
 from tm.structures.ticketing import codec as C
 from tm.structures.ticketing.definition import LEGACY_PARENT, PROPS, SPEC
@@ -292,7 +293,8 @@ class MigrationRunTest(unittest.TestCase):
     """The migrator end to end on a vault of its own: plan, apply, the digest guard and what it does not reach.
 
     Every case writes a project note by hand with `project_kind` in it, which is the only way to have one now: the
-    template stopped writing it (STY-5369) and the app refuses to change it (`rules.py on_update`)."""
+    template stopped writing it (STY-5369) and no type declares it, so `allowed_values` drops it from any write the
+    app or the CLI makes (STY-5371)."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -367,6 +369,28 @@ class MigrationRunTest(unittest.TestCase):
         for rel in (os.path.join('.claude', 'worktrees', 'wip', 'Alpha One', '00 Alpha One.md'),
                     os.path.join('.task-manager', 'trash', '20260101-000000-00 Alpha One.md.folder', '00 Alpha One.md')):
             self.assertEqual(self.read(os.path.join(self.root, rel)), self.before, rel)
+
+    # ── which file it locks (SUP-5373) ──────────────────────────────────
+    def test_apply_refuses_while_another_process_holds_the_vault_lock(self):
+        """The app takes the same flock per write, so this is what keeps a note from being written under it.
+
+        It is also the only observable difference the defect had: locking `<vault>/.lock` instead succeeded, locked a
+        file of this tool's own and let the --apply run straight through this case."""
+        digest, _ = self.digest()
+        with vault_lock(os.path.join(self.root, META_DIR), timeout=1):
+            code, out = self.run_cli('--apply', self.root, '--digest', digest)
+        self.assertEqual(code, 2, out)
+        self.assertIn(':3200', out)  # it says what to close, not just that something holds a lock
+        self.assertEqual(self.read(), self.before)  # nothing was written
+
+    def test_apply_leaves_no_lock_file_of_its_own_beside_the_vault(self):
+        """`vault_lock` creates `<its argument>/.lock`, so a file left at the root of the vault is the whole defect
+        made visible, and it is also untracked in a vault kept in git."""
+        digest, _ = self.digest()
+        self.assertEqual(self.run_cli('--apply', self.root, '--digest', digest)[0], 0)
+        self.assertFalse(os.path.exists(os.path.join(self.root, '.lock')),
+                         'an --apply left a .lock at the root of the vault')
+        self.assertTrue(os.path.exists(os.path.join(self.root, META_DIR, '.lock')))
 
 
 if __name__ == '__main__':

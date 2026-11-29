@@ -12,9 +12,10 @@ holds projects of as many shapes as it had template versions. This brings every 
 
 * `project_kind` goes (STY-5370). It said what every initiative of the project was, back when a kind lived on the
   project; since STY-5368 nothing reads it — an initiative's kind is in its own note, and one that says none reads
-  Simple. The app refuses to change it, so the only way it leaves a note is here. Run this **after** deploying the
-  engine that stopped reading it: before that, removing it takes support tickets and hotfixes away from the projects
-  whose initiatives do not deliver.
+  Simple. No type declares it, so the app drops it from any write before a rule sees it and the line on disk stays
+  as it is: this is the only thing that takes it off a note. Run this **after** deploying the engine that stopped
+  reading it: before that, removing it takes support tickets and hotfixes away from the projects whose initiatives
+  do not deliver.
 * `enabled_types`, `areas`, `living_specs` and `related_initiatives` go. No code reads any of them on a project:
   what a project holds follows from its initiatives' kinds (tm/structures/kinds.py), the closed list of areas was
   never implemented, the specs are the `Spec` items in the project's `Specs/` folder, and a link to another note is
@@ -33,8 +34,9 @@ Every other byte stays: the keys, their order, their `#` comments and the rest o
 `drop`). No file is created, renamed or deleted, and no item but a project note is read.
 
 --plan writes nothing: a line per project, the unified diff of each file, and a digest of what would be written.
---apply refuses any other digest, so what is written is what was shown. It holds the vault's write lock, so stop the
-app first (its writes would wait on it).
+--apply refuses any other digest, so what is written is what was shown. It holds the vault's write lock — the same
+flock on `<vault>/.task-manager/.lock` the app takes per write — so stop the app first: with it running, --apply
+refuses before writing anything and says what to close.
 
 --check says whether any project note still carries a retired key, a dead `.base` embed or a `{{placeholder}}`
 (exit 1 if one does).
@@ -51,8 +53,8 @@ import sys
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, APP_DIR)
 from tm import frontmatter as fm  # noqa: E402
-from tm.fsutil import atomic_write, vault_lock  # noqa: E402
-from tm.store import Store  # noqa: E402
+from tm.fsutil import VaultBusy, atomic_write, vault_lock  # noqa: E402
+from tm.store import META_DIR, Store  # noqa: E402
 
 STRUCTURE = 'ticketing'
 # Written by the template until 2026-11-14 (`enabled_types`, `project_kind`) or until SUP-391 (the other three); no
@@ -166,6 +168,23 @@ def show(rows, dig, out):
     print(f'digest: {dig}\n\nto write it: --apply <VAULT> --digest {dig}', file=out)
 
 
+BUSY = ('another program holds the vault lock: close the Task Manager app (it runs on :3200) and Obsidian, '
+        'then apply again. Nothing was written.')
+
+
+def _free_or_say_what_to_close(root):
+    """Refuse up front, with something the owner can act on, when another program holds the vault lock.
+
+    Without this the writes below still refuse — the lock waits its 10 s and raises — but `VaultBusy` says only
+    "another program has been writing to this vault", which does not say what to close.
+    """
+    try:
+        with vault_lock(os.path.join(root, META_DIR), timeout=0.2):
+            pass
+    except VaultBusy:
+        raise PlanError(BUSY) from None
+
+
 def apply(root, dig, out):
     rows, now = plan(root)
     if not rows:
@@ -173,12 +192,19 @@ def apply(root, dig, out):
         return 0
     if dig != now:
         raise PlanError(f'the vault changed since --plan (digest {now}, not {dig}): run --plan again and read it')
-    with vault_lock(root):
-        for key, path, old, new, _, _ in rows:
-            if old == new:
-                continue
-            atomic_write(os.path.join(root, path), new)
-            print(f'written: {path}', file=out)
+    _free_or_say_what_to_close(root)
+    # The vault's lock is the flock on <vault>/.task-manager/.lock: what the app takes per write (tm/store.py), and
+    # what `vault_lock` means by its `meta_dir`. Passing `root` locked a file of this tool's own, so an --apply
+    # excluded nobody but another run of itself (SUP-5373).
+    try:
+        with vault_lock(os.path.join(root, META_DIR)):
+            for key, path, old, new, _, _ in rows:
+                if old == new:
+                    continue
+                atomic_write(os.path.join(root, path), new)
+                print(f'written: {path}', file=out)
+    except VaultBusy:
+        raise PlanError(BUSY) from None
     print(f'\n{sum(1 for r in rows if r[2] != r[3])} project note(s) written. Run `vault.py -C <VAULT> check`.', file=out)
     return 0
 

@@ -60,8 +60,11 @@ renamed or deleted.
 
 ## 3. Before anything
 
-1. **Close the app** on that vault, and Obsidian (or leave it open but do not edit). `--apply` holds the vault's
-   write lock; a write of the app's meanwhile would wait, then fail.
+1. **Close the app** on that vault, and Obsidian (or leave it open but do not edit). `--apply` takes the vault's
+   write lock — the flock on `<vault>/.task-manager/.lock`, the same one the app takes per write — so it refuses
+   before writing anything while the app holds it, and says what to close. A write of the app's while `--apply` holds
+   it waits, then fails. *(Until SUP-5373 the tool locked a file of its own and excluded nobody: closing the app was
+   the only thing protecting a run.)*
 2. **Let iCloud finish**: every file downloaded, nothing waiting to upload.
 3. **Take a backup**: Settings → Export → the vault's zip, or `cp -R "<vault>" "<vault>.bak-<date>"`.
 
@@ -83,7 +86,9 @@ python3 tools/migrate_project_keys.py --apply "<vault>" --digest <digest>
 ```
 
 If the vault changed in between (the owner or the app wrote something), the digest no longer matches and the tool
-refuses: run `--plan` again and read it again. Each note is written with `atomic_write`, under the vault's lock.
+refuses: run `--plan` again and read it again. Each note is written with `atomic_write`, under the vault's lock, so
+no note is ever left half written — but the run is not a transaction across notes: if it stops mid-way, the notes it
+already named `written:` are written and the rest are not. Running it again on a fresh `--plan` finishes the job.
 
 ## 6. Check
 
