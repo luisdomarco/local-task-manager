@@ -2,6 +2,12 @@
 
 All notable changes to this project are written down here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [1.10.0] — 2026-11-29
+
+- An initiative's kind decides about itself only: every project takes support tickets and hotfixes, and keeps its own settings.
+- A project no longer has a kind of its own: the read-only Kind of its initiatives row is gone from its Settings, and a note that still says project_kind is ignored.
+- The project-notes migration now takes the same write lock the app does, so it refuses up front, saying what to close, instead of running while the app writes.
+
 ## [1.9.0] — 2026-11-29
 
 - An item's Overview shows its tasks, notes and meetings as tables with their list's columns, sorted by a click on a column's name, as its Issues tab does; a phone and a goal's page keep their rows.
