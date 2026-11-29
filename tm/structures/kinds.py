@@ -1,15 +1,15 @@
 """Initiative kinds: what an initiative is (a product, an agentic system, a simple piece of work), and what that gives
-it and its project. Data only, like the rest of tm/structures: the Store, the codec, the vault check and the rules all
-read it from here, so a kind is declared in one place.
+it. Data only, like the rest of tm/structures: the Store, the codec, the vault check and the rules all read it from
+here, so a kind is declared in one place.
 
-An initiative's note says its kind (`initiative_kind`). One that says none (from before kinds moved to initiatives)
-reads as its project's `project_kind`, which every project used to have, and one whose project says none either as
-the kind a project from before kinds had. No file is rewritten for it.
+An initiative's note says its kind (`initiative_kind`). One that says none reads as `NEW_KIND`, the same kind a new one
+is born as, so the absence means one thing wherever it is read. No file is rewritten for it.
 
-A delivering kind (product, agentic system) gives the initiative its stories and its PRD, its readiness (size, regime,
-premise) and the code it lives in; and it gives its project support tickets and hotfixes, while the project has one
-such initiative of any status (`project_delivers`). A project's folders follow from nothing: each is made with its
-first file.
+**A kind decides about its own initiative and nothing else**: its stories and its PRD, its readiness (size, regime,
+premise) and the code it lives in. It says nothing about the project that holds it — any project takes support tickets
+and hotfixes, and its settings are its own (STY-5368). `project_kind`, which every project used to say, is read by
+nobody: it is kept unchangeable on the notes that still carry it until they are migrated (docs/migrate-project-keys.md).
+A project's folders follow from nothing: each is made with its first file.
 """
 
 from dataclasses import dataclass, field
@@ -21,10 +21,6 @@ KIND_KEY = 'initiative_kind'
 LEGACY_KIND_KEY = 'project_kind'
 # The types that hang from a delivering initiative only (a story, a PRD, a plan of it).
 INITIATIVE_DELIVERY_TYPES = ('story', 'prd', 'plan')
-# The types of a project's folders that only a project with a delivering initiative has.
-PROJECT_DELIVERY_TYPES = ('support', 'hotfix')
-# A project's settings that only a project with delivery work has (a branch per story, support tickets with due dates).
-DELIVERY_SETTINGS = ('execution_mode', 'support_due_days', 'repo', 'managed_by')
 # An initiative's readiness for delivery (its readiness gate: rules.starting_work).
 READINESS = ('size', 'regime', 'premise', 'premise_verified')
 
@@ -33,7 +29,7 @@ READINESS = ('size', 'regime', 'premise', 'premise_verified')
 class Kind:
     id: str                    # what `initiative_kind` says: 'product'
     label: str                 # what the create form offers
-    delivers: bool = False     # stories, a PRD, readiness and its code; support tickets and hotfixes in its project
+    delivers: bool = False     # its own stories, its PRD, its readiness and the code it lives in — nothing of its project's
     # The fields of a type an initiative of this kind does not have, {type: keys}: neither shown nor asked, and the
     # rules that read them do not apply to it.
     hidden: dict = field(default_factory=dict)
@@ -55,27 +51,22 @@ KINDS = {k.id: k for k in (
     Kind('system', 'Agentic system', delivers=True),
     Kind('simple', 'Simple', hidden={'initiative': (*READINESS, 'origin', 'prd', 'plan', 'repo', 'managed_by')}),
 )}
-# A new initiative's kind when it does not say: it is widened when it needs stories.
+# A new initiative's kind when it does not say, and what a note that says none reads as: one meaning for the absence,
+# whether it is being written or read. It is widened when it needs stories.
 NEW_KIND = 'simple'
-# The kind of an initiative that says none in a project that says none either: a project from before kinds was a
-# product, as the Store made it.
-LEGACY_DEFAULT = 'product'
 # What a kind may become once made: only wider, never back to simple (its stories, PRD and readiness would be left).
 WIDENS = {'simple': ('product', 'system'), 'product': ('system',), 'system': ('product',)}
 
 
 def kind_of(value):
-    """The Kind a kind field names; one that names none (or one no longer known) is read as LEGACY_DEFAULT."""
-    return KINDS.get(str(value or '').strip()) or KINDS[LEGACY_DEFAULT]
+    """The Kind a kind field names; one that names none (or one no longer known) is read as NEW_KIND."""
+    return KINDS.get(str(value or '').strip()) or KINDS[NEW_KIND]
 
 
-def initiative_kind_of(fields, project_fields=None):
-    """An initiative's Kind: its own `initiative_kind`, else its project's `project_kind` (from before kinds moved to
-    initiatives), else LEGACY_DEFAULT."""
-    own = str((fields or {}).get(KIND_KEY) or '').strip()
-    if own in KINDS:
-        return KINDS[own]
-    return kind_of((project_fields or {}).get(LEGACY_KIND_KEY))
+def initiative_kind_of(fields):
+    """An initiative's Kind: what its own `initiative_kind` says, else NEW_KIND. Its project is not consulted — the
+    kind is the item's (STY-5368)."""
+    return kind_of((fields or {}).get(KIND_KEY))
 
 
 def text_kinds(type_name):
@@ -94,25 +85,17 @@ def widens(old, new):
     return old == new or new in WIDENS.get(old, ())
 
 
-def project_delivers(project_fields, initiatives):
-    """Whether a project has delivery work: one of its initiatives, of any status, is of a delivering kind; or its note
-    says a delivering `project_kind` (a project from before kinds moved to initiatives, even with none yet).
-    `initiatives`: the fields of the project's initiatives."""
-    legacy = str((project_fields or {}).get(LEGACY_KIND_KEY) or '').strip()
-    if legacy in KINDS and KINDS[legacy].delivers:
-        return True
-    return any(initiative_kind_of(f, project_fields).delivers for f in initiatives)
+def has_delivering_initiative(initiatives):
+    """Whether any of these initiatives, of any status, is of a delivering kind — what tells whether a story, a PRD or a
+    plan can be added on a project's page at all (it goes under one of them). `initiatives`: their fields. It is not a
+    permission of the project: a project takes every type of its folders (STY-5368).
+
+    Asked by the page, which mirrors it (`static/js/rules.js hasDeliveringInitiative`), and declared here because a
+    rule about kinds is declared in this file and nowhere else. The Store does not ask it: what reaches it already
+    names the initiative the item hangs from, and that one is checked by `initiative_has`."""
+    return any(initiative_kind_of(f).delivers for f in initiatives)
 
 
-def project_has(type_name, project_fields, initiatives):
-    """Whether a project may get a new item of a type of its own folders (made, or moved in): support tickets and
-    hotfixes while it delivers; every other type always (a story's, a PRD's or a plan's own initiative is checked apart:
-    `initiative_has`). The ones it holds when it stops delivering stay where they are, listed and editable."""
-    if type_name in PROJECT_DELIVERY_TYPES:
-        return project_delivers(project_fields, initiatives)
-    return True
-
-
-def initiative_has(type_name, initiative_fields, project_fields=None):
+def initiative_has(type_name, initiative_fields):
     """Whether an initiative may have an item of a type hang from it: a story, a PRD, a plan only if it delivers."""
-    return type_name not in INITIATIVE_DELIVERY_TYPES or initiative_kind_of(initiative_fields, project_fields).delivers
+    return type_name not in INITIATIVE_DELIVERY_TYPES or initiative_kind_of(initiative_fields).delivers

@@ -2,20 +2,14 @@
 // in every vault that plans; and, from the structure's `sections` (Projects: Meetings · Brief · Issues · Records), one
 // per group of types, each tab that type's list. A tab keeps its own address (#/week, #/prds), so links, ⌘K and the
 // "g then" keys still land on it; the section's link goes to the tab it was left on (remembered per vault).
-import { STRUCTURE, inSomeProject } from './rules.js';
-import { typeLoaded } from './boot.js';
+import { STRUCTURE } from './rules.js';
 import { pref, setPref } from './prefs.js';
-import { state } from './state.js';
 import { countOf, h, icon } from './ui.js';
 
 export const PLANNING = {
   key: 'planning', label: 'Planning', icon: 'calendar',
   tabs: [['week', 'Week', 'calendar'], ['nextweek', 'Next week', 'calendarplus'], ['month', 'Month', 'calendardays']],
 };
-
-/** A type's tab is there while the vault may hold it (rules.js inSomeProject: a vault of simple projects has no
- *  stories) or has some: the sidebar's rule for a type's link. Empty, it is still there, so tabs never move. */
-const typeShown = (t) => !typeLoaded(t.name, state.loadedTypes) || inSomeProject(t.name, state.all) || state.all.some((i) => i.type === t.name); // on its way while the page opens: there
 
 /** Every section of this vault, with the tabs it shows: [{ key, label, icon, tabs: [{ route, label, icon }] }].
  *  A section with no tab left is not there. */
@@ -26,7 +20,7 @@ export function sections() {
   }
   for (const sec of STRUCTURE.sections || []) {
     const tabs = sec.types.map((name) => STRUCTURE.types.find((t) => t.name === name))
-      .filter((t) => t && t.list && typeShown(t)).map((t) => ({ route: t.route, label: t.plural, icon: t.icon, type: t.name }));
+      .filter((t) => t && t.list).map((t) => ({ route: t.route, label: t.plural, icon: t.icon, type: t.name }));
     if (tabs.length) out.push({ key: sec.key, label: sec.label, icon: sec.icon, tabs });
   }
   return out;

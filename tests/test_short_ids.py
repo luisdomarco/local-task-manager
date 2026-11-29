@@ -40,9 +40,9 @@ class ShortIdsBase(unittest.TestCase):
 
 class NumberingTest(ShortIdsBase):
     def test_one_counter_for_every_type_and_project(self):
-        ini = self.s.create('initiative', 'Checkout', {'project': 'ACME'})
+        ini = self.s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ACME'})
         sty = self.s.create('story', 'One page', {'project': 'ACME', 'related_to': ini['id']})
-        ops = self.s.create('initiative', 'Faster deploys', {'project': 'OPS'})
+        ops = self.s.create('initiative', 'Faster deploys', {'initiative_kind': 'product', 'project': 'OPS'})
         task = self.s.create('task', 'Map it', {'project': 'ACME'})
         self.assertEqual([(i['id'], i['ref']) for i in (ini, sty, ops, task)],
                          [('1', 'INI-1'), ('2', 'STY-2'), ('3', 'INI-3'), ('4', 'TSK-4')])
@@ -51,7 +51,7 @@ class NumberingTest(ShortIdsBase):
         self.assertTrue(self.s.check()['ok'], self.s.check())
 
     def test_the_file_stores_the_number_and_is_named_by_its_ref(self):
-        ini = self.s.create('initiative', 'Checkout', {'project': 'ACME'})
+        ini = self.s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ACME'})
         sty = self.s.create('story', 'One page', {'project': 'ACME', 'related_to': ini['id']})
         plan = self.s.create('plan', 'Ship it', {'project': 'ACME', 'related_to': sty['id']})
         self.assertEqual(sty['path'], 'Acme Web/Stories/STY-2 One page.md')
@@ -76,7 +76,7 @@ class NumberingTest(ShortIdsBase):
         self.assertEqual(a['id'], '1')
 
     def test_a_new_title_renames_the_file_by_its_ref_and_relinks(self):
-        ini = self.s.create('initiative', 'Checkout', {'project': 'ACME'})
+        ini = self.s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ACME'})
         sty = self.s.create('story', 'One page', {'project': 'ACME', 'related_to': ini['id']})
         self.s.update(ini['key'], {'subject': 'Checkout redesign'})
         self.assertTrue(os.path.isfile(os.path.join(self.root, 'Acme Web/Initiatives/INI-1 Checkout redesign.md')))
@@ -119,7 +119,7 @@ class SchemeTest(unittest.TestCase):
 class FindTest(ShortIdsBase):
     def setUp(self):
         super().setUp()
-        self.ini = self.s.create('initiative', 'Checkout', {'project': 'ACME'})
+        self.ini = self.s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ACME'})
         self.task = self.s.create('task', 'Map it', {'project': 'ACME'})
 
     def test_by_number_by_ref_and_by_an_old_id(self):
@@ -217,7 +217,7 @@ class AppFilesTest(ShortIdsBase):
             self.s.save_pins(['01'])
 
     def test_claude_is_told_the_ref_not_the_bare_number(self):
-        ini = self.s.create('initiative', 'Checkout', {'project': 'ACME'})
+        ini = self.s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ACME'})
         story = self.s.create('story', 'One page', {'project': 'ACME', 'related_to': ini['id']})
         prompt = self.s.claude_prompt(story['key'])
         self.assertIn('# STY-2 · One page', prompt)
@@ -238,7 +238,7 @@ class ConvertTest(ShortIdsBase):
 
     def test_related_to_on_the_card_becomes_the_parent(self):
         # The inbox card's "Related to" is kept as file_under (only that key is written) and carried over on convert.
-        ini = self.s.create('initiative', 'Checkout', {'project': 'ACME'})
+        ini = self.s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ACME'})
         inb = self.s.create('inbox', 'Try passkeys', {})
         before = read(self.root, inb['path'])
         self.s.update(inb['id'], {'file_under': ini['id']})
@@ -252,8 +252,8 @@ class ConvertTest(ShortIdsBase):
         self.assertTrue(self.s.check()['ok'], self.s.check())
 
     def test_a_related_to_the_new_type_cannot_take_is_dropped(self):
-        ini = self.s.create('initiative', 'Checkout', {'project': 'ACME'})
-        other = self.s.create('initiative', 'Billing', {'project': 'ACME'})
+        ini = self.s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ACME'})
+        other = self.s.create('initiative', 'Billing', {'initiative_kind': 'product', 'project': 'ACME'})
         a = self.s.create('inbox', 'A support ticket', {})
         self.s.update(a['id'], {'file_under': ini['id']})
         sup = self.s.convert(a['id'], 'support', {'project': 'ACME'})  # a support ticket hangs from nothing
@@ -281,7 +281,7 @@ class ProjectMoveTest(ShortIdsBase):
         return s
 
     def test_an_initiative_moves_with_its_stories_and_plans(self):
-        ini = self.s.create('initiative', 'Checkout', {'project': 'ACME'})
+        ini = self.s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ACME'})
         sty = self.s.create('story', 'One page', {'project': 'ACME', 'related_to': ini['id']})
         plan = self.s.create('plan', 'Ship it', {'project': 'ACME', 'related_to': sty['id']})
         task = self.s.create('task', 'Map it', {'project': 'ACME', 'related_to': ini['id']})
@@ -297,7 +297,7 @@ class ProjectMoveTest(ShortIdsBase):
         self.assertTrue(self.s.check()['ok'], self.s.check())
 
     def test_out_of_every_project_to_the_root_and_back_with_what_hangs_from_it(self):
-        ini = self.s.create('initiative', 'Checkout', {'project': 'ACME'})
+        ini = self.s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ACME'})
         sty = self.s.create('story', 'One page', {'project': 'ACME', 'related_to': ini['id']})
         plan = self.s.create('plan', 'Ship it', {'related_to': sty['id']})
         err = self.s.create('error', 'It broke', {'related_to': ini['id']})
@@ -314,16 +314,19 @@ class ProjectMoveTest(ShortIdsBase):
         self.assertEqual(self.s.read(plan['key'])['path'], 'Internal Tools/Plans/PLN-3 Ship it.md')
         self.assertTrue(self.s.check()['ok'], self.s.check())
 
-    def test_never_into_a_project_without_its_type(self):
+    def test_into_any_project_of_the_vault(self):
+        """What a project takes does not follow its initiatives' kinds (STY-5368): a support ticket moves into one
+        whose initiatives are all simple, and into one with no initiative at all."""
         sup = self.s.create('support', 'Broken', {'project': 'ACME'})
-        self.s.create('project', 'Office', {'project_key': 'OFF', 'project_kind': 'simple'})
-        with self.assertRaises(StoreError):  # its initiatives are simple: no support tickets
-            self.s.update(sup['key'], {'project': 'OFF'})
-        self.assertEqual(self.s.read(sup['key'])['path'], sup['path'])
+        self.s.create('project', 'Office', {'project_key': 'OFF'})
+        self.s.create('initiative', 'Desks', {'project': 'OFF', 'initiative_kind': 'simple'})
+        moved = self.s.update(sup['key'], {'project': 'OFF'})
+        self.assertEqual(moved['path'], 'Office/Support/SUP-1 Broken.md')
+        self.assertTrue(self.s.check()['ok'], self.s.check())
 
     def test_a_story_changes_its_initiative_across_projects_or_lets_go_and_keeps_its_own(self):
-        ini = self.s.create('initiative', 'Checkout', {'project': 'ACME'})
-        other = self.s.create('initiative', 'Deploys', {'project': 'OPS'})
+        ini = self.s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ACME'})
+        other = self.s.create('initiative', 'Deploys', {'initiative_kind': 'product', 'project': 'OPS'})
         loose = self.s.create('initiative', 'Someday', {'initiative_kind': 'product'})
         sty = self.s.create('story', 'One page', {'related_to': ini['id']})
         self.assertEqual(sty['fields']['project'], 'ACME')  # made under its initiative: in its project
@@ -336,7 +339,7 @@ class ProjectMoveTest(ShortIdsBase):
         self.assertTrue(self.s.check()['ok'], self.s.check())
 
     def test_a_ticket_is_made_in_no_project_and_a_sub_document_follows_its_item(self):
-        ini = self.s.create('initiative', 'Someday', {})
+        ini = self.s.create('initiative', 'Someday', {'initiative_kind': 'product'})
         sup = self.s.create('support', 'Odd thing', {})
         self.assertEqual([(i['path'], i['fields']['project']) for i in (ini, sup)],
                          [('Initiatives/INI-1 Someday.md', None), ('Support/SUP-2 Odd thing.md', None)])
@@ -349,7 +352,7 @@ class ProjectMoveTest(ShortIdsBase):
         self.assertTrue(self.s.check()['ok'], self.s.check())
 
     def test_a_sub_document_never_chooses_nor_drops_its_project_on_its_own(self):
-        ini = self.s.create('initiative', 'Checkout', {'project': 'ACME'})
+        ini = self.s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ACME'})
         plan = self.s.create('plan', 'Ship it', {'related_to': ini['id']})
         anl = self.s.create('analysis', 'Why', {'project': 'ACME'})  # in a project, hanging from nothing
         for key, to in ((plan['key'], 'OPS'), (plan['key'], None), (anl['key'], None)):
@@ -365,7 +368,7 @@ class ProjectMoveTest(ShortIdsBase):
 
     def test_a_long_id_cannot_move_nor_leave_but_a_new_one_may_be_in_no_project(self):
         s = self.long_id_vault()
-        ini = s.create('initiative', 'Checkout', {'project': 'ACME'})
+        ini = s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ACME'})
         for to in ('OPS', None):
             with self.assertRaises(StoreError) as cm:
                 s.update(ini['key'], {'project': to})

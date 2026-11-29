@@ -490,45 +490,40 @@ item's `aliases`); an API ref with the wrong prefix (`TSK-482` for a story) is n
 right one. A vault made before short ids keeps its long ids (`ACME-STY-001`) and keeps working until it is moved
 (below).
 
-An **initiative's kind** (`initiative_kind`) says what it is, and so what it and its project have
+An **initiative's kind** (`initiative_kind`) says what it is, and so what hangs from it
 (`tm/structures/kinds.py`). One project may hold several kinds: a platform (product) and its agents (system) side by side.
 
-| Kind | The initiative has | Its project has, while it is there |
-|---|---|---|
-| **Product** (`product`) | stories, a PRD, plans; readiness (size, regime, premise); its code (repo, managed by) | support tickets and hotfixes; the delivery settings (execution, support due days, repo, managed by) |
-| **Agentic system** (`system`) | the same: the label says what it delivers | the same |
-| **Simple** (`simple`) | tasks, notes and meetings: nothing is delivered | nothing more |
+| Kind | The initiative has |
+|---|---|
+| **Product** (`product`) | stories, a PRD, plans; readiness (size, regime, premise); its code (repo, managed by) |
+| **Agentic system** (`system`) | the same: the label says what it delivers |
+| **Simple** (`simple`) | tasks, notes and meetings: nothing is delivered |
 
-A new initiative is **Simple** unless its create form picks another kind, and its Kind only **widens**: simple → product
-or system, product ↔ system, never back to simple (its stories, PRD and readiness would be left behind); a change back is
-refused. A project's support tickets and hotfixes come **live** from its initiatives: they may be made, moved in or
-escalated to while one of its initiatives, of any status, is product or system. The ones a project holds when its last
-such initiative leaves stay where they are, listed and editable, and it takes no new one. Specs, analyses, errors and
-learnings go in any project; tasks, notes, meetings, transcriptions and agents are the vault's own and go in any project
-too. A story, a PRD or a plan hangs only from a product or system initiative (a simple one says to widen its Kind
-first). A simple initiative has no readiness and its gate asks for no story. An agent cannot widen a simple initiative
-whose tasks are still open — they would stop counting towards it — and is told which; the owner widens freely.
+**A kind decides about its own initiative and nothing else.** Its project is not part of the answer: every project
+takes every type of its own folders — support tickets and hotfixes included, whatever its initiatives are — and its
+settings (execution, support due days, repo, managed by) are its own. A new initiative is **Simple** unless its create
+form picks another kind, and its Kind only **widens**: simple → product or system, product ↔ system, never back to
+simple (its stories, PRD and readiness would be left behind); a change back is refused. A story, a PRD or a plan hangs
+only from a product or system initiative (a simple one says to widen its Kind first). A simple initiative has no
+readiness and its gate asks for no story. An agent cannot widen a simple initiative whose tasks are still open — they
+would stop counting towards it — and is told which; the owner widens freely.
 
-**From before initiative kinds.** A project note may say `project_kind` (every project had one, chosen once): an
-initiative that says no kind of its own reads as that one, and one in a project that says none either reads as Product.
-No file is rewritten for it. The project shows it read-only (*Kind of its initiatives*, under Settings) and it can no
-longer be changed; a new project has none. An initiative moved to another project without a kind of its own takes the
-one it read with it (written in its note), so it stays what it was. A note's `enabled_types` list from before is no
-longer read.
+**An initiative that says no kind is Simple**, the same kind a new one is born as: one meaning for the absence, whether
+it is being read or written. A project note may still say `project_kind` (every project had one before kinds moved to
+initiatives, chosen once): it decides nothing — not its initiatives' kind, not what the project takes — and it cannot
+be changed; the project shows it read-only (*Kind of its initiatives*, under Settings) while the note carries it, and
+it leaves with [docs/migrate-project-keys.md](docs/migrate-project-keys.md). A new project has none. A note's
+`enabled_types` list from before is no longer read either.
 
 The page follows the kinds. An initiative's Kind is the first of its Properties, above the priority and a line apart:
 the create form offers all three (Simple first-picked), its page only the kinds it may widen to. In the create form the
 fields and the starting text follow the kind picked (a Product's size and regime; a Simple one's own text) while the
 description is untouched. Its page shows Issues (stories) and its Readiness and Code
-settings once it is product or system. A project's page shows its delivery settings and *Add* for support tickets and
-hotfixes while one of its initiatives delivers. A ticket's Project lists only the projects that may hold its type, and
-once a project is chosen the type picker offers only what that project holds: choosing a project that does not hold the
-chosen type goes back to a task, and choosing a type the project does not hold leaves the project to choose again. A
-story's Parent lists only product and system initiatives. A list's *Add …* button fills in its project only when that
-project holds the type. A card or page lists no table of a type it may not hold unless it already holds some, with no
-*Add*. The sidebar, *Add item* and the ⌘K palette leave out a type that no project of the vault may hold and the vault
-has none of: a vault whose initiatives are all simple lists no Stories, Support or Hotfixes. A vault with no project yet
-keeps them all.
+settings once it is product or system. A project's page shows its settings and *Add* for every type of its folders,
+whatever its initiatives are; a story, a PRD or a plan added there goes under one of its initiatives, so it is offered
+while one of them delivers. A ticket's Project lists every project, and a story's Parent only product and system
+initiatives. *Managed by* is there once *Repo* has a value: it is the `.claude/` of that repo, so without one it means
+nothing (`needs` on the field, `tm/structures`).
 
 A new project's note gets everything its create form filled in — its settings (checked as an edit of them is), sessions,
 labels, links — and no folder: each of its folders is made with its first file. A ticket's file is named `<ID> <Title>.md`; its project is its folder: chosen on creation, and moved
@@ -819,14 +814,15 @@ new type goes in the stage where it belongs, or joins the last one; `Structure.w
 turned off and any stage left empty, and `tests/test_structures.py` checks that every type loads once, the Inbox first.
 
 **An initiative's kind** (`initiative_kind`) is a `Kind` in `tm/structures/kinds.py`: its `id` and `label` (the
-form's choice), whether it `delivers` (stories, a PRD and plans for the initiative; support tickets, hotfixes and the
-delivery settings for its project), and the fields of a type it has not (`hidden`: a simple initiative's readiness and
-code). `WIDENS` says what a kind may become; `initiative_kind_of` reads an initiative's (its own, else its project's
-`project_kind` from before, else Product); `project_delivers`, `project_has` and `initiative_has` answer what a project
-and an initiative may get, live, from the initiatives they hold. The Store (the tickets it refuses), the rules (the
-widening, the readiness gate, a new initiative's kind) and the page (`static/js/rules.js` mirrors those functions) all
-read that file (`Structure.kinds`, and `kinds` in `GET /api/structure`), so a kind is declared there and nowhere else
-(`tests/test_kinds.py`, `tests/js/kinds.test.mjs`).
+form's choice), whether it `delivers` (its own stories, its PRD and its plans — nothing of its project's), and the
+fields of a type it has not (`hidden`: a simple initiative's readiness and code). `WIDENS` says what a kind may become;
+`initiative_kind_of` reads an initiative's own, and `NEW_KIND` is what one that says none reads as, the same kind a new
+one is born as; `initiative_has` answers what may hang from an initiative, and `has_delivering_initiative` whether a
+project holds one that delivers (what a story added on its page would go under — not a permission of the project). The
+Store (the tickets it refuses), the rules (the widening, the readiness gate, a new initiative's kind) and the page
+(`static/js/rules.js` mirrors those functions) all read that file (`Structure.kinds`, and `kinds` in
+`GET /api/structure`), so a kind is declared there and nowhere else (`tests/test_kinds.py`,
+`tests/js/kinds.test.mjs`).
 
 **Then mirror the structures in the page.** `static/js/structure.js` holds `Structure.public()` of Projects (`PROJECTS`)
 and of the legacy folder-per-type structure (`FOLDER_PER_TYPE`), verbatim: what the page shows before it has the

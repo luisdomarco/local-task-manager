@@ -936,8 +936,7 @@ class Store:
                     it = None
         if fields is None:
             return None
-        pf = (r.projects.get(fields.get('project')) or {}).get('fields') or {}
-        return kinds.initiative_kind_of(fields, pf).id
+        return kinds.initiative_kind_of(fields).id
 
     @writes_files
     def seed_default_texts(self):
@@ -1514,10 +1513,8 @@ class Store:
             if scoped and not project and not leaves and not parent:
                 known = ', '.join(sorted(r.projects)) or 'none yet: create one first'
                 raise StoreError(400, f'a {tdef.label.lower()} lives in its item\'s project, or in one: choose either ({known})')
-            self._check_initiative_has(item_type, parent, r)
-            if scoped and project:
-                self._check_project_has(item_type, project, r)
-            elif scoped:
+            self._check_initiative_has(item_type, parent)
+            if scoped and not project:
                 self._check_root_home(item_type, r)
             if item_type in self.structure.extras.get('needs_parent', ()) and not parent:
                 raise StoreError(400, f'a {tdef.label.lower()} hangs from {self._parents_text(item_type)}: choose it in Parent')
@@ -1644,27 +1641,12 @@ class Store:
             self._move_comments(it, new)
         return new
 
-    def _check_project_has(self, item_type, project, r, items=None, bringing=()):
-        """A ticket of a project's own folders is made (or moved in) only where its type has a home
-        (tm/structures/kinds.py): a support ticket or a hotfix in a project with a delivering initiative, counting
-        `bringing` (the fields of initiatives moving in with it). A 400 that says which."""
-        if not self.structure.kinds:
-            return
-        items = items if items is not None else self.items()
-        inis = [i['fields'] for i in items if i['type'] == 'initiative' and i['fields'].get('project') == project]
-        if kinds.project_has(item_type, r.projects[project]['fields'], [*inis, *bringing]):
-            return
-        plural = self.structure.types[item_type].plural
-        raise StoreError(400, f'project {project} takes no new {plural}: they come with a product or agentic system '
-                              f'initiative (Kind of one of its initiatives)')
-
-    def _check_initiative_has(self, item_type, parent, r):
+    def _check_initiative_has(self, item_type, parent):
         """A story, a PRD or a plan hangs from an initiative only if it delivers (its kind: product or agentic system).
         A 400 that says which."""
         if not self.structure.kinds or not parent or parent['type'] != 'initiative':
             return
-        pf = (r.projects.get(parent['fields'].get('project')) or {}).get('fields') or {}
-        if not kinds.initiative_has(item_type, parent['fields'], pf):
+        if not kinds.initiative_has(item_type, parent['fields']):
             label = self.structure.types[item_type].label.lower()
             raise StoreError(400, f"{parent.get('ref') or parent['key']} is a simple initiative: a {label} hangs from a product or agentic "
                                   f"system one (widen its Kind first)")
@@ -1735,19 +1717,12 @@ class Store:
         scoped = it['type'] in self.structure.extras.get('project_scoped', ())
         moving = []
         if values.get('related_to') and values['related_to'] != it['fields'].get('related_to'):
-            self._check_initiative_has(it['type'], self.find(values['related_to']), r)
+            self._check_initiative_has(it['type'], self.find(values['related_to']))
         if 'project' in values and (values['project'] or None) != (it['fields'].get('project') or None):
             if values['project'] and values['project'] not in r.projects:
                 raise StoreError(400, f"unknown project: {values['project']}")
-            if it['type'] == 'initiative' and self.structure.kinds and not values.get(self.structure.kind_key):
-                # One that says no kind read its old project's: it says it now, so it stays what it was.
-                own = str(it['fields'].get(self.structure.kind_key) or '').strip()
-                if own not in self.structure.kinds:
-                    pf = (r.projects.get(it['fields'].get('project')) or {}).get('fields') or {}
-                    values = {**values, self.structure.kind_key: kinds.initiative_kind_of(it['fields'], pf).id}
             if scoped:  # its folder is its project's: the file moves, and what hangs from it in that project with it
-                moving = self._project_move_plan(it, values['project'], r, bringing=[{**it['fields'], **values}]
-                                                 if it['type'] == 'initiative' else ())
+                moving = self._project_move_plan(it, values['project'], r)
         if it['type'] == 'project':  # its key names every id of the project
             values = {k: v for k, v in values.items() if k not in ('project_key', 'project')}
         values = self._ticket_rules_on_update(it, values, r, stamp, by)
@@ -1763,7 +1738,7 @@ class Store:
         self._rule('after_update', it, values, stamp)
         return key
 
-    def _project_move_plan(self, it, to, r, bringing=()):
+    def _project_move_plan(self, it, to, r):
         """A ticket going to project `to` (None: to no project): the files that move, [(from, to)] relative to the
         vault, the ticket first, then what hangs from it (`related_to`, all the way down) in its current home — its
         project's own folders, or the vault's top folders of its types when it is in none — : an initiative takes its
@@ -1792,9 +1767,7 @@ class Store:
             if x['key'] in seen or x['type'] not in scoped or (x['fields'].get('project') or None) != home:
                 continue
             seen.add(x['key'])
-            if to:
-                self._check_project_has(x['type'], to, r, items, bringing)
-            else:
+            if not to:
                 self._check_root_home(x['type'], r)
             dst = f"{self.structure.codec.folder_of(x['type'], to, r)}/{os.path.basename(x['path'])}"
             if os.path.lexists(self.abs(dst)):

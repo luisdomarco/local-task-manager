@@ -13,7 +13,7 @@ import { takeShare } from './share.js';
 import { filesHref } from './filetree.js';
 import { restoreTerms } from './term.js';
 import { openQuickModal } from './quickadd.js';
-import { STRUCTURE, anyStatusRank, carriedOverDay, carriedOverWeek, hasPage, inSomeProject, isDone, isEnabled, isPlannedToday, isPlannedWeek, onStructure } from './rules.js';
+import { STRUCTURE, anyStatusRank, carriedOverDay, carriedOverWeek, hasPage, isDone, isEnabled, isPlannedToday, isPlannedWeek, onStructure } from './rules.js';
 import { shiftWeek, thisWeek, weekDays } from './dates.js';
 import { byType, createVaultFolders, firstLoad, inboxReady, onChange, progress, reload, saveSidebarOrder, state, structureReady, toast } from './state.js';
 import { homeHash, typeLoaded, welcomeFor } from './boot.js';
@@ -139,17 +139,10 @@ function renderNav(s) {
     }
   }
 }
-/** A type that lives in a project's folder has no link while no project of the vault may hold it (rules.js
- *  inSomeProject: a vault of simple projects lists no stories) and the vault has none; a line between sections goes
- *  with the links around it. */
+/** A section's link goes to the tab it was left on; with no tab left (none of its types here), it is not there. A line
+ *  between sections goes with the links around it. */
 function hideHomelessTypes() {
   for (const box of document.querySelectorAll('[data-nav-group]')) {
-    for (const t of STRUCTURE.types) {
-      const a = t.nav && box.querySelector(`a[data-view="${t.route}"]`);
-      // its items stay reachable; a type still on its way while the page opens keeps its link (no flicker)
-      if (a) a.hidden = typeLoaded(t.name, state.loadedTypes) && !inSomeProject(t.name, state.all) && !state.all.some((i) => i.type === t.name);
-    }
-    // A section's link goes to the tab it was left on; with no tab left (none of its types here), it is not there.
     const shown = sections();
     for (const a of box.querySelectorAll('a[data-section]')) {
       const sec = shown.find((x) => x.key === a.dataset.section);

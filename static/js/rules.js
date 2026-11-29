@@ -144,11 +144,14 @@ export function propsOf(type, kind = null, get = null) {
   const props = TYPE_DEFS[type]?.props || [];
   return props.filter((p) => !(kind && hides(kind, type, p.key)) && shownWhen(p, get));
 }
-/** Whether a field's condition holds (`when`: {key: [values]}, every key; an entity's Role only for an agent, Steering
- *  only under a Scheme B architecture): `get(key)` reads the item's own value, `get('parent.scheme')` its parent's.
- *  A field without one always shows; so does every field when there is nothing to read (`get` null: a list's columns). */
+/** Whether a field's conditions hold: `needs` (another field of the item with a value: Managed by needs Repo) and
+ *  `when` ({key: [values]}, every key; an entity's Role only for an agent, Steering only under a Scheme B
+ *  architecture). `get(key)` reads the item's own value, `get('parent.scheme')` its parent's. A field without either
+ *  always shows; so does every field when there is nothing to read (`get` null: a list's columns). */
 export function shownWhen(p, get) {
-  if (!p.when || !get) return true;
+  if (!get) return true;
+  if (p.needs && !String(get(p.needs) ?? '').trim()) return false;
+  if (!p.when) return true;
   return Object.entries(p.when).every(([key, values]) => values.includes(String(get(key) ?? '').trim()));
 }
 /** Whether the create form asks for a type's own field. Not the ones the app sets (readonly), nor the ones a later
@@ -161,69 +164,50 @@ export const propsIn = (type, tab, kind = null, get = null) => propsOf(type, kin
 // ── initiative kinds (tm/structures/kinds.py, mirrored) ─────────────────────
 /** An initiative kind by its id; null for an unknown one, and in a structure without kinds (folder per type). */
 export const kindById = (id) => (STRUCTURE.kinds?.length ? KINDS[String(id ?? '').trim()] || null : null);
-/** An initiative's kind: its own, else its project's from before kinds moved to initiatives (`projectFields`), else
- *  the kind a project from before kinds had (a product). Null without kinds. */
-export function initiativeKindOf(fields, projectFields = null) {
+/** An initiative's kind: what its own note says, else the kind a new one is born as (`new_kind`) — its project does
+ *  not decide it. Null without kinds. */
+export function initiativeKindOf(fields) {
   if (!STRUCTURE.kinds?.length) return null;
-  return kindById(fields?.[STRUCTURE.kind_key]) || kindById(projectFields?.[STRUCTURE.legacy_kind_key])
-    || KINDS[STRUCTURE.legacy_kind_default] || STRUCTURE.kinds[0];
+  return kindById(fields?.[STRUCTURE.kind_key]) || KINDS[STRUCTURE.new_kind] || STRUCTURE.kinds[0];
 }
 /** The project note an item belongs to, among `items`: itself for a project, else the one its `project` names. */
 export const projectOf = (item, items) => (item?.type === 'project' ? item
   : item?.fields?.project ? items.find((i) => i.type === 'project' && i.fields.project_key === item.fields.project) || null : null);
-/** Whether a project has delivery work: one of its initiatives (`items`), of any status, is of a delivering kind; or
- *  its note says a delivering kind from before. `fields`: the project's. */
-export function projectDelivers(fields, items = []) {
+/** Whether a project holds an initiative that delivers (`items`, of any status): what a story, a PRD or a plan added
+ *  on its page would hang from. Not a permission of the project — it takes every type of its folders. `fields`: the
+ *  project's. */
+export function hasDeliveringInitiative(fields, items = []) {
   if (!STRUCTURE.kinds?.length) return true;
-  if (kindById(fields?.[STRUCTURE.legacy_kind_key])?.delivers) return true;
   const key = fields?.project_key;
-  return !!key && items.some((i) => i.type === 'initiative' && i.fields?.project === key && initiativeKindOf(i.fields, fields)?.delivers);
+  return !!key && items.some((i) => i.type === 'initiative' && i.fields?.project === key && initiativeKindOf(i.fields)?.delivers);
 }
-// What a project hides while it has no delivering initiative: its delivery settings (execution, support due days, code).
-/** What a project does not show: its delivery settings while it has no delivering initiative, and the kind its note
- *  said before kinds moved to initiatives when it says none (a project made since). */
-const projectHidden = (project, items) => {
-  const hidden = [...(projectDelivers(project.fields, items) ? [] : STRUCTURE.delivery_settings || []),
-    ...(String(project.fields?.[STRUCTURE.legacy_kind_key] || '').trim() ? [] : [STRUCTURE.legacy_kind_key])];
-  return hidden.length ? { id: '', delivers: false, hidden: { project: hidden } } : null;
-};
+/** What a project does not show: the kind its note said before kinds moved to initiatives, while it says none (a
+ *  project made since, and every project once the notes are migrated). Its settings are its own, whatever its
+ *  initiatives are. */
+const projectHidden = (project) => (String(project.fields?.[STRUCTURE.legacy_kind_key] || '').trim()
+  ? null : { id: '', delivers: false, hidden: { project: [STRUCTURE.legacy_kind_key] } });
 /** What hides an item's fields (propsOf): an initiative's kind; for a project, projectHidden; none else (a task, a
  *  vault without kinds). */
 export const kindFor = (item, items) => {
   if (!STRUCTURE.kinds?.length || !item) return null;
-  if (item.type === 'initiative') return initiativeKindOf(item.fields, projectOf(item, items)?.fields);
-  if (item.type === 'project') return projectHidden(item, items);
+  if (item.type === 'initiative') return initiativeKindOf(item.fields);
+  if (item.type === 'project') return projectHidden(item);
   return null;
 };
 /** Whether a kind hides one of a type's fields (a simple initiative has no size). */
 export const hides = (kind, type, key) => !!kind?.hidden?.[type]?.includes(key);
 /** The kinds an initiative of kind `id` may become, itself first: only wider, never back to simple. */
 export const widensTo = (id) => (id ? [id, ...(kindById(id)?.widens || [])] : []);
+/** Whether a type lives in a project's folders (a story, a support ticket) rather than at the vault's root. */
 const scoped = (type) => (STRUCTURE.project_scoped || []).includes(type);
-/** Whether a project may get a new item of a type (made, or moved in). One that lives at the root (a task, a note) any
- *  project may; a support ticket or a hotfix, while it delivers (projectDelivers); every other one of its folders
- *  always (a story's, a PRD's, a plan's own initiative is checked apart: initiativeHas). The ones a project holds when
- *  it stops delivering stay listed (the page shows a type it has), with nothing to add. */
-export function projectHas(project, type, items = []) {
-  if (!scoped(type)) return true;
-  if (!STRUCTURE.kinds?.length) return true;
-  if (!(STRUCTURE.project_delivery_types || []).includes(type)) return true;
-  return projectDelivers(project?.fields, items);
-}
 /** Whether an item of a type may hang from `parent`: a story, a PRD or a plan only from an initiative that delivers;
- *  added on a project's page, only while one of its initiatives does (it goes under one). */
+ *  added on a project's page, only while one of its initiatives does (it goes under one). Every other type, and every
+ *  project, always: the kind of an initiative decides about itself, not about its project. */
 export function initiativeHas(type, parent, items = []) {
   if (!(STRUCTURE.initiative_delivery_types || []).includes(type)) return true;
-  if (parent?.type === 'project' && STRUCTURE.kinds?.length) return projectDelivers(parent.fields, items);
+  if (parent?.type === 'project' && STRUCTURE.kinds?.length) return hasDeliveringInitiative(parent.fields, items);
   if (parent?.type !== 'initiative') return true;
-  return !!initiativeKindOf(parent.fields, projectOf(parent, items)?.fields)?.delivers;
-}
-/** Whether a type has a place in this vault: one that lives in a project's folder needs a project that may hold it
- *  (a vault whose initiatives are all simple has no support tickets). A vault with no project yet keeps every type. */
-export function inSomeProject(type, items) {
-  if (!scoped(type)) return true;
-  const projects = items.filter((i) => i.type === 'project');
-  return !projects.length || projects.some((p) => projectHas(p, type, items));
+  return !!initiativeKindOf(parent.fields)?.delivers;
 }
 
 /** The sidebar's Add item, under the Inbox capture: the types made most often, by group, in order. Not a fact of a
@@ -296,13 +280,11 @@ export const parentLabel = (type) => {
  */
 export function parentChoices(type, { project = null, exclude = new Set(), current = null, creating = false, id = null } = {}, items) {
   const free = projectFree(type, { id, creating });
-  // A ticket goes only to a project that holds its type (a support ticket, one that delivers), or to none.
-  const holds = (p) => !scoped(type) || projectHas(p, type, items);
-  const projects = free && !needsParent(type) ? items.filter((i) => i.type === 'project' && i.fields.project_key && holds(i))
+  const projects = free && !needsParent(type) ? items.filter((i) => i.type === 'project' && i.fields.project_key)
     .map((p) => ({ value: PROJECT_PICK + p.fields.project_key, label: `${p.fields.project_key} · ${p.title}`, type: 'project' })) : [];
   const types = PARENT_TYPES[type] || [];
   const fixed = scoped(type) && !free; // it hangs only from what is in its own project (none included)
-  const home = (key) => !key || !scoped(type) || items.some((p) => p.type === 'project' && p.fields.project_key === key && holds(p));
+  const home = (key) => !key || !scoped(type) || items.some((p) => p.type === 'project' && p.fields.project_key === key);
   const parents = items.filter((i) => i.id && types.includes(i.type) && !exclude.has(i.id)
       && (fixed ? (i.fields.project || null) === (project || null) : home(i.fields.project))
       && (initiativeHas(type, i, items) || i.id === current) // a story, a PRD, a plan: a delivering initiative

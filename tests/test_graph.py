@@ -23,7 +23,7 @@ class GraphTest(TicketingBase):
     def setUp(self):
         super().setUp()
         s = self.s
-        self.ini = s.create('initiative', 'Checkout', {'project': 'ECD'})
+        self.ini = s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ECD'})
         self.a = s.create('story', 'One', {'project': 'ECD', 'related_to': self.ini['id']})
         self.b = s.create('story', 'Two', {'project': 'ECD', 'related_to': self.ini['id'], 'depends_on': [self.a['id']]})
         self.sup = s.create('support', 'Broken', {'project': 'ECD'})

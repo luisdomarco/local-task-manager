@@ -79,7 +79,7 @@ class LayoutTest(TicketingBase):
 
     def test_tickets_get_their_project_key_and_root_types_do_not(self):
         sup = self.s.create('support', 'El gate falla', {'project': 'HB'})
-        ini = self.s.create('initiative', 'Curación', {'project': 'HB'})
+        ini = self.s.create('initiative', 'Curación', {'initiative_kind': 'product', 'project': 'HB'})
         sup2 = self.s.create('support', 'Otro', {'project': 'ECD'})
         task = self.s.create('task', 'Revisar', {'project': 'HB'})
         self.assertEqual([sup['id'], ini['id'], sup2['id'], task['id']], ['HB-SUP-001', 'HB-INI-001', 'ECD-SUP-001', 'TSK-001'])
@@ -107,7 +107,7 @@ class LayoutTest(TicketingBase):
         self.assertIn('# C1 · C2 · C3', text)  # the template's comments stay
 
     def test_plans_and_analyses_have_an_id_as_every_ticket(self):
-        ini = self.s.create('initiative', 'Curación de decisions', {'project': 'HB'})
+        ini = self.s.create('initiative', 'Curación de decisions', {'initiative_kind': 'product', 'project': 'HB'})
         plan = self.s.create('plan', 'Curar en dos pasos', {'related_to': ini['id']})
         self.assertEqual((plan['id'], plan['path']), ('HB-PLN-001', 'Internal Tools/Plans/HB-PLN-001 Curar en dos pasos.md'))
         self.assertEqual(plan['fields']['related_to'], ini['id'])
@@ -123,7 +123,7 @@ class LayoutTest(TicketingBase):
         self.assertTrue(self.s.check()['ok'], self.s.check())
 
     def test_a_plan_or_an_analysis_from_before_ids_keeps_its_name(self):
-        ini = self.s.create('initiative', 'Curación de decisions', {'project': 'HB'})
+        ini = self.s.create('initiative', 'Curación de decisions', {'initiative_kind': 'product', 'project': 'HB'})
         plan_rel, an_rel = 'Internal Tools/Plans/HB-INI-001 Plan.md', 'Internal Tools/Analyses/2026-10-12 Revisión P1.md'
         write(self.root, plan_rel, '---\nfileClass: Ticket Plan\nitem: "[[HB-INI-001 Curación de decisions]]"\n'
               'project: "[[00 Internal Tools]]"\ncreation_date: 2026-10-01\nupdated_date: 2026-10-01\n---\n\n# Plan\n')
@@ -326,13 +326,13 @@ class RulesTest(TicketingBase):
         self.assertEqual(held['fields']['status'], 'OnHold')
         gone = self.s.update(sup['id'], {'status': 'Discarded', 'discard_reason': 'not reproducible'})
         self.assertEqual((gone['fields']['disposition'], gone['fields']['resolution']), ('discard', 'discarded'))
-        ini = self.s.create('initiative', 'Algo', {'project': 'HB'})
+        ini = self.s.create('initiative', 'Algo', {'initiative_kind': 'product', 'project': 'HB'})
         with self.assertRaises(StoreError) as cm:
             self.s.update(ini['id'], {'status': 'ToDo'})
         self.assertIn('at least one story', str(cm.exception))  # the template gives it a size and a regime; a story it must be given
 
     def test_the_owner_moves_freely_an_agent_through_the_gates(self):
-        ini = self.s.create('initiative', 'Algo', {'project': 'HB'})
+        ini = self.s.create('initiative', 'Algo', {'initiative_kind': 'product', 'project': 'HB'})
         with self.assertRaises(StoreError):
             self.s.update(ini['id'], {'status': 'InProgress'})  # an agent (the Store's default): Backlog → ToDo first
         moved = self.s.update(ini['id'], {'status': 'InProgress'}, by='owner')  # the owner, in the app
@@ -349,7 +349,7 @@ class RulesTest(TicketingBase):
     def test_the_readiness_gate_is_not_walked_around_through_onhold(self):
         """SUP-392: the gate was written on one edge (Backlog → ToDo), so Backlog → OnHold → InProgress started the
         work with none of it. It is a condition of the status reached, so every way into work asks for it."""
-        ini = self.s.create('initiative', 'Checkout', {'project': 'ECD',  # product: size, regime, premise, a story
+        ini = self.s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ECD',  # product: size, regime, premise, a story
                                                        'objective': 'checkout takes a card end to end'})
         self.s.create('story', 'Pay', {'project': 'ECD', 'related_to': ini['id']})
         with self.assertRaises(StoreError) as cm:
@@ -447,7 +447,7 @@ class RulesTest(TicketingBase):
         repo = os.path.realpath(tempfile.mkdtemp())
         self.addCleanup(os.rmdir, repo)
         self.s.update(self.hb['key'], {'local_path': repo})
-        ini = self.s.create('initiative', 'Curación', {'project': 'HB'})
+        ini = self.s.create('initiative', 'Curación', {'initiative_kind': 'product', 'project': 'HB'})
         task = self.s.create('task', 'Revisar', {'project': 'HB', 'related_to': ini['key']})
         loose = self.s.create('task', 'Suelta', {})
         self.assertEqual(self.s.claude_cwd(ini['key']), {'path': repo, 'source': 'parent', 'from_id': self.hb['id']})
@@ -637,7 +637,7 @@ class StoryTest(TicketingBase):
     """Stories deliver an initiative: it starts with the first, closes with the last, and a serial project counts them."""
 
     def ready_initiative(self, project='ECD', stories=1):
-        ini = self.s.create('initiative', 'Checkout', {'project': project})
+        ini = self.s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': project})
         made = [self.s.create('story', f'Story {n}', {'project': project, 'related_to': ini['id'], **READY}, READY_BODY)
                 for n in range(stories)]
         self.s.update(ini['id'], {'objective': 'checkout takes a card end to end',
@@ -666,7 +666,7 @@ class StoryTest(TicketingBase):
         with self.assertRaises(StoreError) as cm:
             self.s.update(plan['key'], {'related_to': None})
         self.assertIn('pick another one instead of none', str(cm.exception))
-        other = self.s.create('initiative', 'Payments', {'project': 'ECD'})
+        other = self.s.create('initiative', 'Payments', {'initiative_kind': 'product', 'project': 'ECD'})
         self.assertEqual(self.s.update(story['id'], {'related_to': other['id']})['fields']['related_to'], other['id'])
         self.assertTrue(self.s.check()['ok'], self.s.check())
 
@@ -680,7 +680,7 @@ class StoryTest(TicketingBase):
         self.assertNotRegex(read(self.root, ini['path']), r'(?m)^kind:')  # no more umbrella / slice (its initiative_kind is another key)
 
     def test_a_story_is_ready_with_its_initiative_approved_a_scenario_and_its_spec_impact(self):
-        ini = self.s.create('initiative', 'Checkout', {'project': 'ECD'})
+        ini = self.s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ECD'})
         story = self.s.create('story', 'Pay', {'project': 'ECD', 'related_to': ini['id']})  # the template, untouched
         with self.assertRaises(StoreError) as cm:
             self.s.update(story['id'], {'status': 'ToDo'})
@@ -702,7 +702,7 @@ class StoryTest(TicketingBase):
     def test_a_story_does_not_start_under_an_initiative_that_is_only_paused(self):
         """SUP-392's shape one level down: "its initiative approved" was written as "not Backlog, not Discarded", so
         moving the initiative to OnHold was enough for its stories to start under one never approved."""
-        ini = self.s.create('initiative', 'Checkout', {'project': 'ECD'})
+        ini = self.s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ECD'})
         story = self.s.create('story', 'Pay', {'project': 'ECD', 'related_to': ini['id'], **READY}, READY_BODY)
         self.s.update(ini['id'], {'status': 'OnHold', 'on_hold': {'by': 'me', 'why': 'any reason at all', 'resume_when': 'it is unblocked'}})
         with self.assertRaises(StoreError) as cm:
@@ -767,12 +767,12 @@ class StoryTest(TicketingBase):
         self.assertTrue(os.path.isdir(stories))
 
     def test_a_prd_s_old_umbrella_is_still_read_and_cleared_when_relinked(self):
-        ini = self.s.create('initiative', 'Checkout', {'project': 'ECD'})
+        ini = self.s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ECD'})
         write(self.root, 'Acme Web/PRDs/ECD-PRD-001 Old.md',
               '---\nfileClass: Ticket PRD\nid: "ECD-PRD-001"\nproject: "[[00 Acme Web]]"\nstatus_ticket: "1. Backlog"\n'
               'umbrella: "[[ECD-INI-001 Checkout]]"\n---\n\n# Old\n')
         self.assertEqual(self.s.read('ECD-PRD-001')['fields']['related_to'], ini['id'])
-        other = self.s.create('initiative', 'Payments', {'project': 'ECD'})
+        other = self.s.create('initiative', 'Payments', {'initiative_kind': 'product', 'project': 'ECD'})
         self.s.update('ECD-PRD-001', {'related_to': other['id']})
         raw = fm.parse(fm.split(read(self.root, 'Acme Web/PRDs/ECD-PRD-001 Old.md'))[0])
         self.assertEqual(raw['umbrella'], '')
@@ -808,7 +808,7 @@ class SpecTest(TicketingBase):
         self.assertEqual(self.s.update(spec['id'], {'status': 'retired'})['fields']['completed_at'] is not None, True)
 
     def test_a_story_s_ship_writes_its_sync_and_its_stories(self):
-        ini = self.s.create('initiative', 'Checkout', {'project': 'ECD'})
+        ini = self.s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ECD'})
         story = self.s.create('story', 'Pay', {'project': 'ECD', 'related_to': ini['id']})
         spec = self.s.create('spec', 'Checkout', {'project': 'ECD'}, VALID_SPEC)
         out = self.s.update(spec['id'], {'stories': [story['id']], 'synced_sha': 'abc1234', 'synced_date': '2026-10-20'})['fields']
@@ -918,8 +918,8 @@ class FavouritesTest(TicketingBase):
 
     def test_a_new_initiative_says_it_is_not_a_favourite(self):
         # The codec writes only the keys it is given; a file without `sidebar` would read as a favourite
-        self.says_not_a_favourite(self.s.create('initiative', 'New one', {'project': 'HB'}))
-        starred = self.s.create('initiative', 'Starred', {'project': 'HB', 'sidebar': True})
+        self.says_not_a_favourite(self.s.create('initiative', 'New one', {'initiative_kind': 'product', 'project': 'HB'}))
+        starred = self.s.create('initiative', 'Starred', {'initiative_kind': 'product', 'project': 'HB', 'sidebar': True})
         self.assertIs(starred['fields']['sidebar'], True)
         self.assertTrue(any(l.startswith('sidebar: true') for l in read(self.root, starred['path']).split('\n')))
 
@@ -1029,7 +1029,7 @@ class GoalTest(TicketingBase):
 
     def test_deleting_a_goal_lets_its_items_go_and_a_restore_takes_them_back(self):
         goal = self.s.create('goal', 'Ship faster', {})
-        ini = self.s.create('initiative', 'Faster deploys', {'project': 'HB', 'goal': goal['key'], 'goal_order': 2})
+        ini = self.s.create('initiative', 'Faster deploys', {'initiative_kind': 'product', 'project': 'HB', 'goal': goal['key'], 'goal_order': 2})
         task = self.s.create('task', 'Cache the deps', {'goal': goal['key'], 'goal_order': 1})
         out = self.s.delete(goal['key'])
         self.assertEqual(out['unlinked'], 2)
@@ -1150,7 +1150,7 @@ class RelationKindsTest(TicketingBase):
     """The relation kinds every structure has; here "Blocked by" is `depends_on`, which templates and devflow read."""
 
     def test_depends_on_is_blocked_by_seen_both_ways(self):
-        ini = self.s.create('initiative', 'Pay', {'project': 'ECD'})
+        ini = self.s.create('initiative', 'Pay', {'initiative_kind': 'product', 'project': 'ECD'})
         a = self.s.create('story', 'One', {'project': 'ECD', 'related_to': ini['id']})
         b = self.s.create('story', 'Two', {'project': 'ECD', 'related_to': ini['id'], 'depends_on': [a['id']]})
         a, b = self.s.read(a['id']), self.s.read(b['id'])
@@ -1285,15 +1285,15 @@ class ListFieldGivenAStringTest(TicketingBase):
         self.assertEqual(self.tags_line(task), 'tags: ["agentic-system"]')
 
     def test_a_link_list_given_a_string_is_one_link(self):
-        ini = self.s.create('initiative', 'Checkout', {'project': 'ECD'})
-        other = self.s.create('initiative', 'Billing', {'project': 'ECD'})
+        ini = self.s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ECD'})
+        other = self.s.create('initiative', 'Billing', {'initiative_kind': 'product', 'project': 'ECD'})
         self.s.update(ini['key'], {'depends_on': other['key']})
         self.assertEqual(self.s.read(ini['key'])['fields']['depends_on'], [other['key']])
         line = next(l for l in read(self.root, ini['path']).split('\n') if l.startswith('depends_on:'))
         self.assertEqual(line.count('[['), 1, line)  # one wikilink, not one per character
 
     def test_a_spec_s_stories_given_a_string_is_one_story(self):
-        ini = self.s.create('initiative', 'Checkout', {'project': 'ECD'})
+        ini = self.s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ECD'})
         story = self.s.create('story', 'Pay in one page', {'project': 'ECD', 'related_to': ini['key']})
         spec = self.s.create('spec', 'Checkout', {'project': 'ECD'})
         self.s.update(spec['key'], {'stories': story['key']})
@@ -1507,7 +1507,7 @@ class ProjectDiscardReasonTest(TicketingBase):
 
     def test_the_other_types_still_gate_through_the_graph(self):
         """The types that were already gated are untouched: their reason is still asked by `_check_transition`."""
-        ini = self.s.create('initiative', 'Checkout', {'project': 'ECD'})
+        ini = self.s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ECD'})
         with self.assertRaises(StoreError) as caught:
             self.s.update(ini['key'], {'status': 'Discarded'})
         self.assertIn('discard reason', str(caught.exception))

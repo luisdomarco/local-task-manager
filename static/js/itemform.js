@@ -26,7 +26,7 @@
 // | 'YYYY-MM-DD' | 'YYYY-Www' | null.
 import { dateInput, pickDate } from './datepicker.js';
 import { isoWeek, monthLabel, relDay, shiftWeek, thisMonth, thisWeek, today } from './dates.js';
-import { ACTIVITY_SOURCES, PARENT_TYPES, PLANNABLE, PRIORITIES, STRUCTURE, TYPE_DEFS, defaultOf, hasField, inProject, kindFor, needsParent, parentChoices, parentLabel, parentPick, parentValue, projectFree, projectHas, propsIn, askedOnCreate, propsOf, statusesOf, tabOf, widensTo } from './rules.js';
+import { ACTIVITY_SOURCES, PARENT_TYPES, PLANNABLE, PRIORITIES, STRUCTURE, TYPE_DEFS, defaultOf, hasField, inProject, kindFor, needsParent, parentChoices, parentLabel, parentPick, parentValue, projectFree, propsIn, askedOnCreate, propsOf, statusesOf, tabOf, widensTo } from './rules.js';
 import { LINK_LABELS } from './linkgroups.js';
 import { peopleOf } from './people.js';
 import { cleanTime } from './worktime.js';
@@ -532,8 +532,7 @@ export function parentControl(b, { empty = null } = {}) {
  */
 export function projectControl(b) {
   const scoped = (STRUCTURE.project_scoped || []).includes(b.type);
-  // A ticket is offered only the projects that hold its type: a support ticket, one with a delivering initiative.
-  const projects = state.items.filter((i) => i.type === 'project' && i.fields.project_key && (!b.creating || projectHas(i, b.type, state.all)));
+  const projects = state.items.filter((i) => i.type === 'project' && i.fields.project_key);
   if (scoped && !b.creating) {
     const p = projects.find((i) => i.fields.project_key === b.get('project'));
     return h('span', { class: 'prop-readonly' }, p ? `${p.fields.project_key} · ${p.title}` : (b.get('project') || '—'));

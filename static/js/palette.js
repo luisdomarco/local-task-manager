@@ -7,7 +7,7 @@ import { CREATE_TYPES, TYPE_LABEL, openCreateModal } from './create.js';
 import { openClaudeDialog } from './claude.js';
 import { openItem, openItemKey } from './panel.js';
 import { openQuickModal } from './quickadd.js';
-import { STRUCTURE, TYPE_DEFS, findByPageRef, inSomeProject, isDone } from './rules.js';
+import { STRUCTURE, TYPE_DEFS, findByPageRef, isDone } from './rules.js';
 import { bodyHits, groupByType, matches, norm, typeOrder } from './search.js';
 import { fileTree, loadFiles } from './explorer.js';
 import { docChoices, docsGroups, docsHref, filesHref } from './filetree.js';
@@ -102,7 +102,7 @@ function results(query) {
   }
   if (q.length >= 2) out.push({ group: 'Files', label: `Search “${query.trim()}” in files`, icon: 'search', run: () => { location.hash = `#/find/${encodeURIComponent(query.trim())}`; } });
   const newQ = q.replace(/^(new|create|add)\s*/, '');
-  for (const t of CREATE_TYPES.filter((k) => inSomeProject(k, state.all))) { // the types with a place in this vault
+  for (const t of CREATE_TYPES) {
     if (!q || norm(`new ${TYPE_LABEL[t]}`).includes(q) || norm(TYPE_LABEL[t]).startsWith(newQ)) {
       out.push({ group: 'Create', label: `New ${lowerName(TYPE_LABEL[t])}`, icon: TYPE_ICON_NAME[t], run: () => openCreateModal(t) });
     }

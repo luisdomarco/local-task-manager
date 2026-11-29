@@ -7,9 +7,9 @@ import { FOLDER_PER_TYPE, PROJECTS } from '../../static/js/structure.js';
 const items = [
   { type: 'project', title: 'Acme Web', fields: { project_key: 'ACME' } },
   { type: 'project', title: 'Office Move', fields: { project_key: 'MOVE' } },
-  { type: 'initiative', id: 'ACME-INI-001', title: 'Checkout', fields: { project: 'ACME', status: 'Backlog' } },
-  { type: 'initiative', id: 'MOVE-INI-001', title: 'New office', fields: { project: 'MOVE', status: 'Backlog' } },
-  { type: 'initiative', id: 'MOVE-INI-002', title: 'Old office', fields: { project: 'MOVE', status: 'Done' } },
+  { type: 'initiative', id: 'ACME-INI-001', title: 'Checkout', fields: { project: 'ACME', status: 'Backlog', initiative_kind: 'product' } },
+  { type: 'initiative', id: 'MOVE-INI-001', title: 'New office', fields: { project: 'MOVE', status: 'Backlog', initiative_kind: 'product' } },
+  { type: 'initiative', id: 'MOVE-INI-002', title: 'Old office', fields: { project: 'MOVE', status: 'Done', initiative_kind: 'product' } },
   { type: 'meeting', id: 'MTG-001', title: 'Kick-off', fields: {} },
 ];
 const values = (type, opts) => parentChoices(type, opts, items).map((c) => c.value);
@@ -68,13 +68,13 @@ describe('parent field', () => {
   const short = [
     { type: 'project', title: 'Acme Web', fields: { project_key: 'ACME' } },
     { type: 'project', title: 'Office Move', fields: { project_key: 'MOVE' } },
-    { type: 'initiative', id: '1', title: 'Checkout', fields: { project: 'ACME', status: 'Backlog' } },
-    { type: 'initiative', id: '2', title: 'New office', fields: { project: 'MOVE', status: 'Backlog' } },
-    { type: 'initiative', id: '3', title: 'Someday', fields: { project: null, status: 'Backlog' } },
+    { type: 'initiative', id: '1', title: 'Checkout', fields: { project: 'ACME', status: 'Backlog', initiative_kind: 'product' } },
+    { type: 'initiative', id: '2', title: 'New office', fields: { project: 'MOVE', status: 'Backlog', initiative_kind: 'product' } },
+    { type: 'initiative', id: '3', title: 'Someday', fields: { project: null, status: 'Backlog', initiative_kind: 'product' } },
     { type: 'story', id: '4', title: 'One page', fields: { project: 'ACME', related_to: '1', status: 'Backlog' } },
     { type: 'plan', id: '5', title: 'Steps', fields: { project: 'ACME', related_to: '4' } },
-    { type: 'project', title: 'Office', fields: { project_key: 'OFF', project_kind: 'simple' } }, // its initiatives read simple
-    { type: 'initiative', id: '6', title: 'Desks', fields: { project: 'OFF', status: 'Backlog' } },
+    { type: 'project', title: 'Office', fields: { project_key: 'OFF' } },
+    { type: 'initiative', id: '6', title: 'Desks', fields: { project: 'OFF', status: 'Backlog', initiative_kind: 'simple' } },
   ];
   const shortValues = (type, opts) => parentChoices(type, opts, short).map((c) => c.value);
 
@@ -83,7 +83,7 @@ describe('parent field', () => {
     assert.deepEqual(shortValues('story', { project: 'ACME', id: '4', current: '1' }), ['project:ACME', 'project:MOVE', 'project:OFF', '1', '2', '3']);
     assert.deepEqual(shortValues('initiative', { project: 'ACME', id: '1' }), ['project:ACME', 'project:MOVE', 'project:OFF']);
     assert.ok(!shortValues('story', { id: '4' }).includes('6')); // never from a simple initiative
-    assert.ok(!shortValues('support', { id: '7' }).includes('project:OFF')); // nor to a project that has no support tickets
+    assert.ok(shortValues('support', { id: '7' }).includes('project:OFF')); // every project takes support tickets (STY-5368)
     // A long id: only what is in its own project, and no project to pick.
     assert.deepEqual(values('story', { project: 'ACME', id: 'ACME-STY-001' }), ['ACME-INI-001']);
     // A sub-document: only what is in its item's project (none included), never a project.

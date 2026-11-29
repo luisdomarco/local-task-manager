@@ -10,7 +10,7 @@ import {
   aimFields, blocksOf, breakBlocks, itemFields, kindOfBinding, propsOfBinding, whenOf, modalFrame, modalTitle, parentControl, planValues, propField, quietBlanks, settingsBody, statusSelect,
 } from './itemform.js';
 import {
-  EXTERNAL_REF, PARENT_TYPES, PLANNABLE, STRUCTURE, TYPE_DEFS, askedOnCreate, defaultOf, hasExternalRef, hasField, addMenuGroups, inSomeProject, leavesProject, missingOnCreate, parentLabel, onStructure, projectHas, projectOf, propsIn, propsOf, statusesOf,
+  EXTERNAL_REF, PARENT_TYPES, PLANNABLE, STRUCTURE, TYPE_DEFS, askedOnCreate, defaultOf, hasExternalRef, hasField, addMenuGroups, leavesProject, missingOnCreate, parentLabel, onStructure, projectOf, propsIn, propsOf, statusesOf,
 } from './rules.js';
 import { api } from './api.js';
 import { has } from './features.js';
@@ -186,17 +186,13 @@ export function openCreateModal(type = 'task', values = {}, { onCreated } = {}) 
   let binding;
   const render = () => {
     const label = TYPE_LABEL[form.type];
-    // The types it can be: those with a place in the vault (a vault whose initiatives are all simple has no support
-    // tickets), and once a project is chosen, those it holds.
     const project = form.type === 'project' ? null : projectOf({ type: 'task', fields: { project: form.project } }, state.all);
-    const offered = CREATE_TYPES.filter((t) => t === form.type || (inSomeProject(t, state.all) && (!project || projectHas(project, t, state.all))));
     const bodyLabel = BODY_LABEL[form.type] || 'Description';
-    // The type it creates, picked in the head: the one it was opened for, and any other the vault (and the chosen
-    // project) holds. A type the chosen project does not hold leaves the project to choose again (it would be refused).
-    const typePick = select(offered.map((t) => [t, TYPE_LABEL[t], TYPE_ICON[t]]), form.type, (t) => {
+    // The type it creates, picked in the head: the one it was opened for, and any other this vault creates — every
+    // project holds every type of its folders, so the chosen project does not narrow the list.
+    const typePick = select(CREATE_TYPES.map((t) => [t, TYPE_LABEL[t], TYPE_ICON[t]]), form.type, (t) => {
       if (!t || t === form.type) return;
       form.type = t;
-      if (project && !projectHas(project, t, state.all)) form.project = null;
       render();
       modal.querySelector('#cf-subject').focus();
     }, { class: 'type-pick', 'aria-label': 'Type', 'data-fk': 'cf-type', search: !isPhone() }); // a phone: a short list, no keyboard
@@ -216,9 +212,7 @@ export function openCreateModal(type = 'task', values = {}, { onCreated } = {}) 
         if (key === 'related_to') folderEl.textContent = whereText();
         if (key === 'project') {
           folderEl.textContent = whereText();
-          // The types offered follow the project (its initiatives' kinds): one it does not hold goes back to a task.
           const now = projectOf({ type: 'task', fields: { project: value } }, state.all);
-          if (now && !projectHas(now, form.type, state.all)) { form.type = 'task'; render(); return; }
           if (now !== project) { render(); return; }
         }
         if (shownProps() === before) return;
@@ -360,8 +354,7 @@ export function openCreateModal(type = 'task', values = {}, { onCreated } = {}) 
  *  ADD_MENU), as wide as the button. Every other type is a pick away in the form's own type picker, its list's
  *  "+ Add" and the ⌘K palette. */
 export function addMenu(anchor) {
-  // Only the types this vault creates and has a place for (a vault of simple projects has no stories to add).
-  const groups = addMenuGroups(CREATE_TYPES.filter((t) => inSomeProject(t, state.all)));
+  const groups = addMenuGroups(CREATE_TYPES); // the types this vault creates
   const item = (t) => ({ label: TYPE_LABEL[t], icon: TYPE_ICON[t], onSelect: () => openCreateModal(t) });
   dropdown(anchor, [
     has('inbox') ? { label: 'Capture to Inbox', icon: 'inbox', kbd: 'Q', onSelect: () => openQuickModal() } : null,

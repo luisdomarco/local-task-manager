@@ -15,7 +15,7 @@ import re
 from datetime import date, timedelta
 
 from ...frontmatter import split as fm_split
-from ..kinds import KIND_KEY, KINDS, LEGACY_KIND_KEY, NEW_KIND, initiative_kind_of, project_delivers, widens
+from ..kinds import KIND_KEY, KINDS, LEGACY_KIND_KEY, NEW_KIND, initiative_kind_of, widens
 from . import specs
 from .definition import CLOSED, EXECUTION_MODES, LEVELS, PROPS
 
@@ -110,27 +110,19 @@ def _project(r, key):
 
 
 def _kind(r, f):
-    """The kind of an initiative of fields `f` (tm/structures/kinds.py): its own, else its project's from before."""
-    return initiative_kind_of(f, _project(r, f.get('project')))
-
-
-def delivers(store, r, key, items=None):
-    """Whether project `key` has delivery work (kinds.project_delivers): its settings and its support tickets follow."""
-    inis = [i['fields'] for i in (items if items is not None else store.items())
-            if i['type'] == 'initiative' and i['fields'].get('project') == key]
-    return project_delivers(_project(r, key), inis)
+    """The kind of an initiative of fields `f` (tm/structures/kinds.py): what its own note says."""
+    return initiative_kind_of(f)
 
 
 def _delivering_kind(store, r, key):
     """The kind of an initiative a support ticket of project `key` is promoted to: that of its project's latest
-    delivering initiative, else its note's own from before, else the first delivering kind."""
+    delivering initiative, else the first delivering kind."""
     inis = [i for i in store.items() if i['type'] == 'initiative' and i['fields'].get('project') == key]
     for i in sorted(inis, key=lambda i: str(i['fields'].get('created_at') or ''), reverse=True):
         kind = _kind(r, i['fields'])
         if kind.delivers:
             return kind.id
-    legacy = KINDS.get(str(_project(r, key).get(LEGACY_KIND_KEY) or '').strip())
-    return legacy.id if legacy and legacy.delivers else next(k.id for k in KINDS.values() if k.delivers)
+    return next(k.id for k in KINDS.values() if k.delivers)
 
 
 def due_for(r, project, level, due_from):
@@ -159,9 +151,8 @@ def _err(msg):
 def on_create(store, t, values, r, stamp):
     if t == 'project':  # its settings, as the create form fills them in: checked as an edit of them is
         return _project_settings(values)
-    if t == 'initiative':  # what it is: what it says; else what its project said before kinds moved to initiatives
-        legacy = str(_project(r, values.get('project')).get(LEGACY_KIND_KEY) or '').strip()  # (as its others read),
-        kind = str(values.get(KIND_KEY) or (legacy if legacy in KINDS else NEW_KIND)).strip()  # else Simple
+    if t == 'initiative':  # what it is: what it says, else Simple — its project does not decide it (STY-5368)
+        kind = str(values.get(KIND_KEY) or NEW_KIND).strip()
         if kind not in KINDS:
             raise _err(f"{KIND_KEY} must be {' or '.join(KINDS)}")
         values[KIND_KEY] = kind
@@ -227,7 +218,8 @@ def on_update(store, it, values, r, stamp, by='agent'):
     t, f = it['type'], it['fields']
     off = gates_off(store) if by == 'agent' else frozenset()
     if t == 'project':
-        # The kind it said before kinds moved to initiatives is what its initiatives that say none read: kept as it is.
+        # The kind it said before kinds moved to initiatives: read by nobody now, and unchangeable while the note
+        # still carries it, so the only way it leaves is the migration (docs/migrate-project-keys.md).
         if LEGACY_KIND_KEY in values and str(values[LEGACY_KIND_KEY] or '').strip() != str(f.get(LEGACY_KIND_KEY) or '').strip():
             raise _err(f'{LEGACY_KIND_KEY} is kept as it is: each initiative says its own kind ({KIND_KEY})')
         # No table of the factory's; one its vault gave it (transitions.json) binds an agent as any other type's.
@@ -409,7 +401,7 @@ def _check_transition(store, it, new, f, r, off=frozenset()):
         _check_story_ready(f, ini, store.read(it['key'])['body'], new)  # the body as saved: a status changes on its own
     if new == 'InProgress' and t in SERIAL and 'serial' not in off:
         p = _project(r, f.get('project'))
-        if p.get('execution_mode') == 'serial' and delivers(store, r, f.get('project')):
+        if p.get('execution_mode') == 'serial':
             busy = [i for i in store.items() if i['key'] != it['key'] and i['fields'].get('project') == f.get('project')
                     and i['type'] in SERIAL and i['fields'].get('status') == 'InProgress']
             if busy:
@@ -421,16 +413,10 @@ def stories_of(store, ini_key, items=None):
     return [i for i in (items if items is not None else store.items()) if i['type'] == 'story' and i['fields'].get('related_to') == ini_key]
 
 
-def _kind_of(store, ini, items=None):
-    """The kind of an initiative item without the resolver: `after_update` has no `r` (the Store calls it through
-    `_rule`), so the project's fields are read from the items themselves."""
-    items = items if items is not None else store.items()
-    # Matched on `project_key`, not on the project's own key, which is its note's path: `project` holds the former.
-    # It only shows on an initiative from before kinds moved to initiatives, which reads its project's kind — with
-    # the wrong fields it would read the default instead.
-    pk = ini['fields'].get('project')
-    pf = next((i['fields'] for i in items if i['type'] == 'project' and i['fields'].get('project_key') == pk), {})
-    return initiative_kind_of(ini['fields'], pf)
+def _kind_of(ini):
+    """The kind of an initiative item: what its own note says (`after_update` has no `r`, and none is needed — the
+    project is not consulted)."""
+    return initiative_kind_of(ini['fields'])
 
 
 def delivery_children_of(store, ini_key, kind, items=None):
@@ -536,7 +522,7 @@ def _follow_children(store, ini_key, child, new_status, stamp):
     ini = next((i for i in items if i['key'] == ini_key and i['type'] == 'initiative'), None)
     if not ini or ini['fields'].get('status') in CLOSED:
         return
-    kind = _kind_of(store, ini, items)
+    kind = _kind_of(ini)
     if child['type'] != ('story' if kind.delivers else 'task'):
         return
     # Only from ToDo, which already passed the readiness gate. That is what lets the preliminaries of an initiative

@@ -130,10 +130,11 @@ class KindTextTest(Base):
 
     def test_an_initiative_starts_with_its_kinds_text(self):
         self.assertIn('## Architecture', self.body(self.ini('system')))
-        self.s.create('project', 'Ops', {'project_key': 'OPS'})  # no project_kind of before: a new one is simple
+        self.s.create('project', 'Ops', {'project_key': 'OPS'})
+        # One that says no kind is simple, in a project of before (project_kind: product) as in a new one: its text
+        # follows what it is, not where it is (STY-5368).
         self.assertIn('## Steps', self.body(self.s.create('initiative', 'Plain', {'project': 'OPS'})))
-        # In a project of before (project_kind: product), one that says no kind is a product, as its others
-        self.assertNotIn('## Steps', self.body(self.s.create('initiative', 'Old', {'project': 'ACME'})))
+        self.assertIn('## Steps', self.body(self.s.create('initiative', 'Old', {'project': 'ACME'})))
         self.assertEqual(self.body(self.ini('product')), self.s.default_text('initiative').strip('\n'))
 
     def test_a_story_or_a_plan_takes_its_initiatives_kind(self):

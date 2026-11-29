@@ -470,7 +470,8 @@ class WriteCommandsTest(SampleCopy):
 
     def test_move_goes_through_the_gates_an_agent_has(self):
         # a story of an initiative not approved yet (the sample's are all approved by now)
-        ini = self.cli_json('new', 'initiative', 'Loyalty points', '--set', 'project=ACME')['ref']
+        ini = self.cli_json('new', 'initiative', 'Loyalty points', '--set', 'project=ACME',
+                            '--set', 'initiative_kind=product')['ref']
         sty = self.cli_json('new', 'story', 'Earn points on every order', '--set', 'project=ACME', '--set', f'related_to={ini}')['ref']
         out = self.cli('move', sty, 'todo', code=1)
         self.assertIn('initiative approved', out)

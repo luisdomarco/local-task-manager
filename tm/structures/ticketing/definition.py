@@ -25,8 +25,7 @@ import re
 from ...attachments import DIR as ATTACHMENTS_DIR
 from ...comments import DIR as COMMENTS_DIR
 from .. import Structure, TypeDef, agents
-from ..kinds import (DELIVERY_SETTINGS, INITIATIVE_DELIVERY_TYPES, KIND_KEY, KINDS, LEGACY_DEFAULT, LEGACY_KIND_KEY, NEW_KIND,
-                     PROJECT_DELIVERY_TYPES, WIDENS)
+from ..kinds import INITIATIVE_DELIVERY_TYPES, KIND_KEY, KINDS, LEGACY_KIND_KEY, NEW_KIND, WIDENS
 from ..relations import relation_kinds
 from ..traits import PROJECT_CLOSED, PROJECT_STATUSES, fields_for, parent_label, plannable, with_parent_heading
 
@@ -138,8 +137,9 @@ IN_GOAL = (P(key='goal', label='Goal', kind='link', types=['goal']),
 ON_HOLD = P(key='on_hold', label='On hold', kind='map', keys=['by', 'why', 'resume_when'],
             key_labels={'by': 'On hold by', 'why': 'Why on hold', 'resume_when': 'Resume when'})
 PROPS = {
-    # A project from before kinds moved to initiatives says one (`project_kind`): its initiatives that say none read
-    # it. Never asked, never edited; shown while the note has it.
+    # A project from before kinds moved to initiatives says one (`project_kind`). Read by nobody: every initiative says
+    # its own kind, and one that says none reads NEW_KIND. Never asked, never edited; shown while the note has it, and
+    # it leaves with the migration (docs/migrate-project-keys.md).
     'project': (P(key='project_key', label='Key', kind='readonly'),
                 P(key=LEGACY_KIND_KEY, label='Kind of its initiatives', kind='readonly',
                   options=[[k.id, k.label] for k in KINDS.values()]),
@@ -151,7 +151,9 @@ PROPS = {
                 P(key='premise_max_age_days', label='Premise max age (days)', kind='number'),
                 P(key='support_due_days', label='Support due days', kind='map', keys=list(LEVELS), number=True),
                 P(key='repo', label='Repo', kind='text', placeholder='~/github/…'),
-                P(key='managed_by', label='Managed by', kind='text', placeholder='~/github/…/.claude'),
+                # Only with `repo`: it is the `.claude/` of that repo, so without one it means nothing. A project that
+                # is not code leaves both empty and sees neither (`needs`, rules.js `shownWhen`).
+                P(key='managed_by', label='Managed by', kind='text', placeholder='~/github/…/.claude', needs='repo'),
                 # Why it was dropped (SUP-408), in its Settings under *Paused or discarded*, the same group title and
                 # icon an initiative's, a story's and a support ticket's sits under in Delivery. Not in Properties:
                 # a project shows none of its own fields there (tests/test_structures.py LayoutTest). A task gets no
@@ -530,12 +532,12 @@ def build(codec, checker):
                 # project's folders (the sub-documents) follow their item's.
                 'leaves_project': list(LEAVES_PROJECT),
                 'sections': [dict(sec, types=list(sec['types'])) for sec in NAV_SECTIONS],
-                # What the page needs of tm/structures/kinds.py beyond the kinds: the kind a project said before kinds
-                # moved to initiatives (read by its initiatives that say none, else LEGACY_DEFAULT), the types that
-                # hang from a delivering initiative only, those a project has while it delivers, and its settings then.
-                'legacy_kind_key': LEGACY_KIND_KEY, 'legacy_kind_default': LEGACY_DEFAULT,
-                'initiative_delivery_types': list(INITIATIVE_DELIVERY_TYPES), 'project_delivery_types': list(PROJECT_DELIVERY_TYPES),
-                'delivery_settings': list(DELIVERY_SETTINGS),
+                # What the page needs of tm/structures/kinds.py beyond the kinds: what an initiative that says no kind
+                # reads as (the same kind a new one is born as), the types that hang from a delivering initiative only,
+                # and the kind a project said before kinds moved to initiatives — which nothing reads, and the page only
+                # needs to know whether to draw the row of a note that still carries it.
+                'new_kind': NEW_KIND, 'legacy_kind_key': LEGACY_KIND_KEY,
+                'initiative_delivery_types': list(INITIATIVE_DELIVERY_TYPES),
                 # How a project's and an initiative's page sorts what hangs from it, beside its work (tasks, notes,
                 # meetings): a tab per group, of its types' tables (one table: no bar of its own).
                 'child_groups': [['initiatives', 'Initiatives', ['initiative']],

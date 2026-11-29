@@ -1,5 +1,6 @@
-"""Initiative kinds (tm/structures/kinds.py): one table says what an initiative may be and what that gives it and its
-project. The create form's choices, the Store, the rules and the vault check all read it, so it is declared once."""
+"""Initiative kinds (tm/structures/kinds.py): one table says what an initiative may be and what that gives **it** — its
+project is not part of the answer (STY-5368). The create form's choices, the Store, the rules and the vault check all
+read it, so it is declared once."""
 import os
 import pathlib
 import tempfile
@@ -9,8 +10,7 @@ from datetime import date
 from tm.store import Store, StoreError
 from tm.structures import get
 from tm import frontmatter as fm
-from tm.structures.kinds import (KINDS, LEGACY_DEFAULT, NEW_KIND, WIDENS, initiative_kind_of, initiative_has, project_delivers,
-                                 project_has, widens)
+from tm.structures.kinds import KINDS, NEW_KIND, WIDENS, has_delivering_initiative, initiative_has, initiative_kind_of, widens
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ROOT_FOLDERS = ('Tasks', 'Notes', 'Meetings', 'Inbox', 'Activities', 'Work log')
@@ -20,15 +20,15 @@ class TableTest(unittest.TestCase):
     def test_the_kinds_an_initiative_may_be(self):
         self.assertEqual(list(KINDS), ['product', 'system', 'simple'])
         self.assertEqual([k.id for k in KINDS.values() if k.delivers], ['product', 'system'])  # alike: the label says what it is
-        self.assertEqual((NEW_KIND, LEGACY_DEFAULT), ('simple', 'product'))
+        self.assertEqual(NEW_KIND, 'simple')
         self.assertEqual(KINDS['product'].hidden, KINDS['system'].hidden)
 
-    def test_an_initiative_reads_its_own_kind_else_its_projects_else_a_product(self):
-        self.assertIs(initiative_kind_of({'initiative_kind': 'system'}, {'project_kind': 'simple'}), KINDS['system'])
-        self.assertIs(initiative_kind_of({}, {'project_kind': ' simple '}), KINDS['simple'])
-        self.assertIs(initiative_kind_of({'initiative_kind': 'nonsense'}, {'project_kind': 'system'}), KINDS['system'])
-        self.assertIs(initiative_kind_of({}, {}), KINDS[LEGACY_DEFAULT])  # from before kinds: a product
-        self.assertIs(initiative_kind_of(None, None), KINDS[LEGACY_DEFAULT])
+    def test_an_initiative_reads_its_own_kind_else_the_one_a_new_one_is_born_as(self):
+        self.assertIs(initiative_kind_of({'initiative_kind': 'system'}), KINDS['system'])
+        self.assertIs(initiative_kind_of({'initiative_kind': ' simple '}), KINDS['simple'])
+        self.assertIs(initiative_kind_of({'initiative_kind': 'nonsense'}), KINDS[NEW_KIND])
+        self.assertIs(initiative_kind_of({}), KINDS[NEW_KIND])  # one meaning for the absence, read or written
+        self.assertIs(initiative_kind_of(None), KINDS[NEW_KIND])
 
     def test_a_kind_only_widens(self):
         self.assertTrue(widens('simple', 'product') and widens('simple', 'system'))
@@ -37,20 +37,13 @@ class TableTest(unittest.TestCase):
         self.assertTrue(all(widens(k, k) for k in KINDS))
         self.assertEqual(set(WIDENS), set(KINDS))
 
-    def test_a_project_delivers_while_one_of_its_initiatives_does(self):
-        self.assertFalse(project_delivers({}, []))
-        self.assertFalse(project_delivers({}, [{'initiative_kind': 'simple'}]))
-        self.assertTrue(project_delivers({}, [{'initiative_kind': 'simple'}, {'initiative_kind': 'system', 'status': 'Discarded'}]))
-        self.assertTrue(project_delivers({'project_kind': 'product'}, []))  # a project from before, with none yet
-        self.assertFalse(project_delivers({'project_kind': 'simple'}, [{}]))  # its initiatives read simple
+    def test_a_project_holds_a_delivering_initiative_while_one_of_them_delivers(self):
+        self.assertFalse(has_delivering_initiative([]))
+        self.assertFalse(has_delivering_initiative([{'initiative_kind': 'simple'}]))
+        self.assertTrue(has_delivering_initiative([{'initiative_kind': 'simple'}, {'initiative_kind': 'system', 'status': 'Discarded'}]))
+        self.assertFalse(has_delivering_initiative([{}]))  # one that says no kind is simple
 
-    def test_what_a_project_and_an_initiative_may_have(self):
-        simple, product = [{'initiative_kind': 'simple'}], [{'initiative_kind': 'product'}]
-        for t in ('support', 'hotfix'):
-            self.assertFalse(project_has(t, {}, simple))
-            self.assertTrue(project_has(t, {}, product))
-        for t in ('initiative', 'spec', 'story', 'prd', 'plan', 'analysis', 'error', 'learning'):
-            self.assertTrue(project_has(t, {}, simple), t)
+    def test_what_an_initiative_may_have(self):
         for t in ('story', 'prd', 'plan'):
             self.assertFalse(initiative_has(t, {'initiative_kind': 'simple'}), t)
             self.assertTrue(initiative_has(t, {'initiative_kind': 'system'}), t)
@@ -99,13 +92,13 @@ class KindDataTest(unittest.TestCase):
         self.assertNotIn('kinds', get('folders').public())
 
     def test_the_projects_sample_has_initiatives_of_every_kind_and_a_project_with_two(self):
+        """Every one says its kind in its own note (no project read): what the sample shows is the shape in use."""
         s = Store(str(ROOT / 'sample-vault'), structure='ticketing', enforce_structure=True)
-        r = s._resolver()
         by_project = {}
         for i in s.items():
             if i['type'] == 'initiative':
-                pf = (r.projects.get(i['fields'].get('project')) or {}).get('fields')
-                by_project.setdefault(i['fields'].get('project'), set()).add(initiative_kind_of(i['fields'], pf).id)
+                self.assertIn(i['fields'].get('initiative_kind'), KINDS, i['ref'])
+                by_project.setdefault(i['fields'].get('project'), set()).add(initiative_kind_of(i['fields']).id)
         self.assertEqual(set().union(*by_project.values()), set(KINDS))
         self.assertEqual(by_project['ACME'], {'product', 'system'})
 
@@ -155,9 +148,9 @@ class KindRulesTest(unittest.TestCase):
         for t in ('story', 'prd', 'plan'):
             with self.subTest(t):
                 self.refused(t, f'A {t}', {'project': 'MOVE', 'related_to': ini['id']}, says='is a simple initiative')
-        for t in ('support', 'hotfix'):
+        for t in ('support', 'hotfix'):  # its project's, not its: every project takes them (STY-5368)
             with self.subTest(t):
-                self.refused(t, f'A {t}', {'project': 'MOVE'}, says='takes no new')
+                self.assertEqual(self.s.create(t, f'A {t}', {'project': 'MOVE'})['fields']['project'], 'MOVE')
 
     def test_a_simple_initiative_is_ready_with_its_objective_and_nothing_else(self):
         """Its objective is asked of every kind, and of a simple one it is all that is asked: no story, no size, no
@@ -323,17 +316,16 @@ class KindRulesTest(unittest.TestCase):
         self.assertEqual(self.s.read(ini['key'])['fields']['initiative_kind'], 'simple')
         self.assertEqual(self.s.update(ini['key'], {'initiative_kind': 'system'}, by='owner')['fields']['initiative_kind'], 'system')
 
-    def test_the_kind_of_an_initiative_matches_its_project_by_project_key(self):
-        """The rules that run after a write have no resolver, so they look the project up in the items themselves —
-        and must match it by `project_key`, because a project's own key is its note's path. It only shows on an
-        initiative from before kinds moved to initiatives, the one that reads its project's kind: matched on the
-        wrong field it would silently read the default instead."""
+    def test_the_kind_of_an_initiative_is_its_own_whatever_its_project_says(self):
+        """The rules that run after a write have no resolver and need none: an initiative's kind is in its own note,
+        so a project that still says a kind of its own (from before kinds moved to initiatives) does not change it."""
         from tm.structures.ticketing.rules import _kind_of
         proj = {'type': 'project', 'key': 'Internal Tools/00 Internal Tools.md',
                 'fields': {'project_key': 'OPS', 'project_kind': 'system'}}
-        legacy = {'type': 'initiative', 'key': 'INI-9', 'fields': {'project': 'OPS'}}  # no kind of its own
-        self.assertEqual(_kind_of(self.s, legacy, [proj, legacy]).id, 'system')
-        self.assertNotEqual('system', LEGACY_DEFAULT)  # so the assertion above cannot pass by accident
+        self.assertEqual(_kind_of({'type': 'initiative', 'key': 'INI-9', 'fields': {'project': 'OPS'}}).id, NEW_KIND)
+        self.assertEqual(_kind_of({'type': 'initiative', 'key': 'INI-9',
+                                   'fields': {'project': 'OPS', 'initiative_kind': 'product'}}).id, 'product')
+        self.assertEqual(proj['fields']['project_kind'], 'system')  # said, and read by nobody
 
     def test_an_initiative_with_no_children_is_moved_by_no_rule(self):
         """Nothing delivers it, so nothing reports back: it is closed by a decision or not at all."""
@@ -343,9 +335,9 @@ class KindRulesTest(unittest.TestCase):
         self.assertEqual(self.s.read(ini['key'])['fields']['status'], 'InProgress')  # no rule takes it further
         self.assertEqual(self.s.update(ini['key'], {'status': 'Review'})['fields']['status'], 'Review')
 
-    def test_a_kind_widens_and_brings_stories_support_and_hotfixes(self):
+    def test_a_kind_widens_and_brings_stories_and_a_prd(self):
         ini = self.s.create('initiative', 'Faster deploys', {'project': 'OPS'})
-        self.refused('support', 'Slow backup', {'project': 'OPS'}, says='takes no new Support')
+        self.refused('story', 'Cache the build', {'project': 'OPS', 'related_to': ini['id']}, says='is a simple initiative')
         self.assertEqual(self.s.update(ini['key'], {'initiative_kind': 'system'})['fields']['initiative_kind'], 'system')
         self.s.create('story', 'Cache the build', {'project': 'OPS', 'related_to': ini['id']})
         self.s.create('prd', 'Vision', {'project': 'OPS', 'related_to': ini['id']})  # an agentic system has one too
@@ -359,27 +351,28 @@ class KindRulesTest(unittest.TestCase):
             self.s.update(ini['key'], {'initiative_kind': 'nonsense'})
         self.assertTrue(self.s.check()['ok'], self.s.check())
 
-    def test_any_status_counts_and_what_a_project_held_stays_but_takes_no_more(self):
+    def test_a_projects_support_tickets_do_not_follow_its_initiatives(self):
+        """What a project takes is not a consequence of its initiatives' kinds (STY-5368): a support ticket is the way
+        in for any symptom, and the project keeps taking them when its only delivering initiative leaves."""
         ini = self.s.create('initiative', 'Shop', {'project': 'OPS', 'initiative_kind': 'product'})
         self.s.update(ini['key'], {'status': 'Discarded'}, by='owner')
-        sup = self.s.create('support', 'Broken', {'project': 'OPS'})  # a discarded product initiative still counts
+        sup = self.s.create('support', 'Broken', {'project': 'OPS'})
         self.s.update(ini['key'], {'project': 'MOVE'})  # its only delivering initiative leaves
         self.assertEqual([i['type'] for i in self.s.items() if i['fields'].get('project') == 'OPS' and i['type'] != 'project'], ['support'])
         self.s.update(sup['key'], {'priority': 'P1'})  # the one it holds stays, and is still edited
-        self.refused('support', 'Broken again', {'project': 'OPS'}, says='takes no new Support')  # but no new one
+        self.s.create('support', 'Broken again', {'project': 'OPS'})  # and it takes new ones
         self.assertTrue(self.s.check()['ok'], self.s.check())
 
     def test_an_initiative_moves_with_its_stories_and_leaves_support_where_it_was(self):
         ini = self.s.create('initiative', 'Shop', {'project': 'OPS', 'initiative_kind': 'product'})
         sty = self.s.create('story', 'Pay', {'project': 'OPS', 'related_to': ini['id']})
         sup = self.s.create('support', 'Broken', {'project': 'OPS'})
-        self.refused('support', 'Lost key', {'project': 'MOVE'}, says='takes no new Support')
         self.s.update(ini['key'], {'project': 'MOVE'})
         moved = self.s.read(ini['key'])
         self.assertEqual((moved['fields']['project'], moved['fields']['initiative_kind']), ('MOVE', 'product'))
         self.assertEqual(self.s.read(sty['key'])['fields']['project'], 'MOVE')
         self.assertEqual(self.s.read(sup['key'])['fields']['project'], 'OPS')
-        self.s.create('support', 'Lost key', {'project': 'MOVE'})  # it came with a product initiative
+        self.s.create('support', 'Lost key', {'project': 'MOVE'})
         self.assertTrue(self.s.check()['ok'], self.s.check())
 
     def test_a_story_goes_only_to_a_delivering_initiative(self):
@@ -390,24 +383,24 @@ class KindRulesTest(unittest.TestCase):
             self.s.update(sty['key'], {'related_to': b['id']})
         self.assertIn('is a simple initiative', str(e.exception))
 
-    def test_a_project_from_before_keeps_reading_its_kind(self):
+    def test_a_project_from_before_says_a_kind_that_nobody_reads(self):
+        """`project_kind` is on the notes until they are migrated (docs/migrate-project-keys.md): it decides nothing,
+        and it cannot be changed — the only way out is the migration."""
         self.legacy(self.ops, 'product')
-        self.s.create('support', 'Broken', {'project': 'OPS'})  # it delivers, with no initiative yet
+        self.s.create('support', 'Broken', {'project': 'OPS'})  # as any project would, with or without the key
         ini = self.s.create('initiative', 'Shop', {'project': 'OPS'})
-        self.assertEqual(ini['fields']['initiative_kind'], 'product')  # a new one in it says its project's
+        self.assertEqual(ini['fields']['initiative_kind'], NEW_KIND)  # a new one is simple, whatever its project says
         path = os.path.join(self.root, ini['path'])
         with open(path, encoding='utf-8') as f:
             text = f.read()
         with open(path, 'w', encoding='utf-8') as f:  # one from before, that says no kind
             f.write(fm.drop(text, ['initiative_kind']))
-        self.s.create('story', 'Pay', {'project': 'OPS', 'related_to': ini['id']})
-        self.s.update(ini['key'], {'project': 'MOVE'})  # it moves: it says the kind it read
-        self.assertEqual(self.s.read(ini['key'])['fields']['initiative_kind'], 'product')
-        self.legacy(self.move, 'simple')
-        self.assertEqual(self.s.create('initiative', 'Desk plan', {'project': 'MOVE'})['fields']['initiative_kind'], 'simple')
+        self.refused('story', 'Pay', {'project': 'OPS', 'related_to': ini['id']}, says='is a simple initiative')
+        self.assertIs(initiative_kind_of(self.s.read(ini['key'])['fields']), KINDS[NEW_KIND])
         with self.assertRaises(StoreError) as e:
-            self.s.update(self.move['key'], {'project_kind': 'product'})
+            self.s.update(self.ops['key'], {'project_kind': 'system'})
         self.assertIn('kept as it is', str(e.exception))
+        self.assertEqual(self.s.read(self.ops['key'])['fields']['project_kind'], 'product')
         self.assertTrue(self.s.check()['ok'], self.s.check())
 
     def test_a_promoted_support_ticket_becomes_a_delivering_initiative(self):

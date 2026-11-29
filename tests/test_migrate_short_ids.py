@@ -52,11 +52,11 @@ class MigrateBase(unittest.TestCase):
         s.create('project', 'Acme Web', {'project_key': 'ACME', 'project_kind': 'product'})
         s.create('project', 'Internal Tools', {'project_key': 'OPS', 'project_kind': 'system'})
         # Titled by a heading of its id, as every item was before default texts: the move renames it with the id.
-        self.ini = s.create('initiative', 'Checkout', {'project': 'ACME'},
+        self.ini = s.create('initiative', 'Checkout', {'initiative_kind': 'product', 'project': 'ACME'},
                             '# ACME-INI-001 — Checkout\n\n## Goal\n\nSee ACME-SUP-001 and [[TSK-041 Map it]].\n')
         self.sty = s.create('story', 'One page', {'project': 'ACME', 'related_to': self.ini['id']})
         self.sup = s.create('support', 'Empty invoice', {'project': 'ACME'})
-        self.ops = s.create('initiative', 'Faster deploys', {'project': 'OPS'})
+        self.ops = s.create('initiative', 'Faster deploys', {'initiative_kind': 'product', 'project': 'OPS'})
         self.task = s.create('task', 'Map it', {'project': 'ACME', 'related_to': self.ini['id']})
         self.gone = s.create('note', 'Old note', {})
         self.plan_item = s.create('plan', 'Plan', {'project': 'ACME', 'related_to': self.ini['id']})
