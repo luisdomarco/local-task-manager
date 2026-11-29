@@ -6,7 +6,7 @@ export const NAV_GROUPS = [
   ['Workspace', ['vaults', 'statuses', 'reminders', 'general', 'maintenance']],
   ['Appearance', ['themes', 'keyboard']],
   ['Claude & agents', ['claude', 'agents']],
-  ['The app', ['app', 'export', 'documentation']],
+  ['The app', ['app', 'diagnostics', 'export', 'documentation']],
 ];
 
 /** `keys` (the sections this page shows) as [[group name, [key…]]…]: a group with none of them left out. */

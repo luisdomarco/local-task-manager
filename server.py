@@ -29,7 +29,7 @@ import errno
 import queue
 import signal
 
-from tm import agentfiles, agentlinks, agentruns, agentsmd, attachments, commands, export, journal, reminders, runchanges, runworktree, schedules, vaultsettings
+from tm import agentfiles, agentlinks, agentruns, agentsmd, applog, attachments, commands, export, journal, reminders, runchanges, runworktree, schedules, vaultsettings
 from tm.launchd import activated_sockets
 from tm.fsutil import atomic_write, download_on_read
 from tm.index import ACTOR as INDEX_ACTOR
@@ -923,15 +923,19 @@ class Handler(BaseHTTPRequestHandler):
             AGENTS_REFRESH.poke(store)
             return self.send_json(result)
         except StoreError as e:
+            if e.status >= 500:
+                applog.warning(f'{method} {url.path} answered {e.status}: {e}')
             return self.send_json({**e.extra, 'error': str(e)}, e.status)
         except export.ExportError as e:
             return self.send_json({'error': str(e)}, 404)
         except (ValueError, KeyError, TypeError) as e:
             return self.send_json({'error': f'bad request: {e}'}, 400)
         except OSError as e:
+            applog.exception(f'{method} {url.path} answered 500: filesystem: {e}')
             return self.send_json({'error': f'filesystem: {e}'}, 500)
         except Exception as e:  # a bug must still answer: without this the browser just sees the connection drop
             traceback.print_exc()
+            applog.exception(f'{method} {url.path} answered 500: {type(e).__name__}: {e}')
             return self.send_json({'error': f'internal error: {type(e).__name__}: {e}'}, 500)
 
     def vault_store(self, route):
@@ -1072,6 +1076,7 @@ def journal_after(store, actor, path, body, before, result):
         journal.record(os.path.join(store.root, META_DIR), journal.actor_of(actor), journal.describe(path, body, before, result))
     except Exception:  # noqa: BLE001 — the change is made; only its line in the journal is lost
         traceback.print_exc()
+        applog.exception(f'{path}: its line in the activity journal was not written')
 
 
 def open_in_editor(store, path):
@@ -2092,6 +2097,7 @@ def start_scheduler(every=SCHEDULER_EVERY):
                     look()
                 except Exception:  # never the end of the scheduler
                     traceback.print_exc()
+                    applog.exception(f'the scheduler: {look.__name__} failed')
             time.sleep(every)
     threading.Thread(target=loop, name='agent-schedules', daemon=True).start()
 
@@ -2407,6 +2413,7 @@ class AgentsRefresh:
             sys.stderr.write(f'AGENTS.md of {store.root} not refreshed: {e}\n')
         except Exception:  # noqa: BLE001 — a guide that cannot be written never breaks the app
             traceback.print_exc()
+            applog.exception('AGENTS.md was not refreshed')
 
 
 AGENTS_REFRESH = AgentsRefresh()
@@ -2639,6 +2646,9 @@ ROUTES = {
     ('POST', '/api/worklog/delete'): lambda s, q, b: s.unlog_work(b['date'], int(b['index'])),
     ('POST', '/api/worklog/restore'): lambda s, q, b: s.restore_log(b.get('date'), int(b.get('index', 0)), b.get('entry')),
     ('GET', '/api/guide'): lambda s, q, b: user_guide(),
+    # The app's log (tm/applog.py): Settings → Diagnostics reads it; the page sends its own errors to it.
+    ('GET', '/api/log'): lambda s, q, b: read_log(s, q, b),
+    ('POST', '/api/log'): lambda s, q, b: page_log(s, q, b),
     ('GET', '/api/agents'): lambda s, q, b: list_agents(),
     ('GET', '/api/agents/command'): lambda s, q, b: agent_command(q.get('dir'), q.get('cmd')),
     ('POST', '/api/agents/run'): lambda s, q, b: run_agent(s, b.get('dir'), b.get('cmd'), b.get('args') or '', b.get('mode') or '',
@@ -2696,7 +2706,7 @@ GLOBAL_ROUTES = {
     ('GET', '/api/chat/list'), ('GET', '/api/chat/files'), ('POST', '/api/chat/send'), ('POST', '/api/chat/permission'),
     ('POST', '/api/chat/interrupt'), ('POST', '/api/chat/control'), ('POST', '/api/chat/close'),
     ('POST', '/api/claude/updated'), ('GET', '/api/claude/folders'), ('POST', '/api/open'), ('POST', '/api/folder/pick'), ('GET', '/api/server'), ('POST', '/api/server/stop'),
-    ('GET', '/api/exports'), ('POST', '/api/exports/delete'), ('POST', '/api/exports/reveal'), ('GET', '/api/guide'),
+    ('GET', '/api/exports'), ('POST', '/api/exports/delete'), ('POST', '/api/exports/reveal'), ('GET', '/api/guide'), ('GET', '/api/log'), ('POST', '/api/log'),
     ('GET', '/api/agents'), ('GET', '/api/agents/command'), ('GET', '/api/agents/related'), ('GET', '/api/agents/file'), ('POST', '/api/agents/file'), ('POST', '/api/agents/open-file'), ('POST', '/api/agents/reveal'),
     ('POST', '/api/agents/launch'), ('GET', '/api/agents/runs'), ('POST', '/api/agents/runs/forget'),
     ('GET', '/api/agents/activity'), ('POST', '/api/agents/runs/read'), ('POST', '/api/agents/runs/archive'), ('GET', '/api/agents/runs/changes'), ('GET', '/api/agents/runs/diff'),
@@ -2751,6 +2761,23 @@ def user_guide():
         raise StoreError(404, 'the user guide (docs/user-guide.md) is missing from this copy of the app')
 
 
+def log_started(how, port=None):
+    """Open the app's log (tm/applog.py) and say this server started, with its version and engine."""
+    if applog.setup():
+        build = app_build() or {}
+        applog.started(app_version(), build.get('commit'), how + (f' on port {port}' if port else ''))
+
+
+def page_log(store, q, body):
+    """POST /api/log: one error of the page (static/js/pagelog.js), rate-limited (tm/applog.py page)."""
+    return applog.page(body)
+
+
+def read_log(store, q, body):
+    """GET /api/log: Settings → Diagnostics, the last lines newest first, and where the file is."""
+    return {**applog.tail(min(int(q.get('limit') or applog.TAIL), 1000)), 'platform': platform()}
+
+
 def main():
     for v in APP.config['vaults']:  # each vault that matches its structure gets its one-off upgrades
         if os.path.isdir(resolve_root(v['path'])):
@@ -2776,9 +2803,11 @@ def main():
                  f'http://127.0.0.1:{port}. Open that one, or start this one with TM_PORT=<another port>.')
     vaults = ', '.join(f"{v['name']}: {resolve_root(v['path'])}" for v in APP.config['vaults'])
     print(f'Local Task Manager → http://127.0.0.1:{port}  (vaults — {vaults})', flush=True)
+    log_started('on demand (launchd)' if listeners else 'started by hand', port)
 
-    def stop(*_):
+    def stop(signum=None, _frame=None, why=None):
         # launchctl stops the app's LaunchAgent with SIGTERM: the terminals it runs end with it, as they do on Ctrl-C.
+        applog.stopped(why or ('SIGTERM' if signum == signal.SIGTERM else 'asked from Settings → Desktop app'))
         TERMS.close_all()
         CHATS.close_all()
         print('\nbye', flush=True)
@@ -2789,8 +2818,16 @@ def main():
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        stop()
+        stop(why='Ctrl-C')
+    except Exception:
+        applog.exception('the server stopped on an error')
+        raise
 
+
+# On an iPhone the iOS app imports this module and never runs main() (its python/ios_main.py): the log opens here,
+# with HOME already set to the app's container. Nowhere else does an import write it.
+if sys.platform == 'ios':
+    log_started('the iPhone app')
 
 if __name__ == '__main__':
     main()

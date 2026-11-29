@@ -2258,6 +2258,11 @@ textarea.title-input { display: block; resize: none; overflow: hidden; font-fami
 .settings .server-props { margin: 6px 0 12px; }
 .settings .set-value { font-size: var(--fs-sm); overflow-wrap: anywhere; min-width: 0; }
 .settings .server-actions { display: flex; gap: 8px; }
+/* Settings → Diagnostics: the app's log, newest first, read as it is written (one entry a line, a traceback under it) */
+.settings .diag-actions { display: flex; gap: 8px; margin-left: auto; }
+.settings .diag-path { overflow-wrap: anywhere; }
+.settings .diag-log { margin: 8px 0 0; max-height: 60vh; overflow: auto; background: var(--muted); padding: 12px 14px;
+  border-radius: var(--radius); font-size: var(--fs-xs); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

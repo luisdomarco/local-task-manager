@@ -83,6 +83,7 @@ The terminal button on a card starts **Claude Code** on that item: it shows you 
 - **Trash** keeps what you delete until you empty it; *Restore* puts it back where it was.
 - **Settings → Export** makes zips of the app, of its Claude commands, or of a vault, to carry to another machine.
 - The app only listens on your own computer (`127.0.0.1`).
+- **Settings → Diagnostics** shows the app's log: when it started and stopped, and what went wrong in it, newest first. **Copy** it to send it with a problem. It keeps where and which error, never what your items say.
 
 ## More
 

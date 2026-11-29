@@ -1,5 +1,6 @@
 // Entry point: hash router, sidebar (type links + counts + initiatives), keyboard shortcuts.
 import { api } from './api.js';
+import { installPageLog } from './pagelog.js';
 import { addMenu } from './create.js';
 import { closePalette, openPalette, paletteIsOpen } from './palette.js';
 import { closeItem, hasUnsaved, isExpanded, isOpen, openItem, renderPanel } from './panel.js';
@@ -59,6 +60,10 @@ import { has, viewOn } from './features.js';
 import { initAgents } from './agentspane.js';
 import { refOf } from './shownid.js';
 import { applyView, isShowing, onSavedViews, removeView, restoreView, savedViews } from './savedviews.js';
+
+// The page's errors go to the app's log (pagelog.js). Its imports have run by now (a module's imports always run
+// first); from here on, what fails while the page starts is kept.
+installPageLog();
 
 // The views every vault has; each type of the vault's structure adds its list (#/<route>), and its page
 // (#/<type>/<ref>) when it has one.

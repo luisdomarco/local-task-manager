@@ -3,6 +3,14 @@ import { vaultId } from './vault.js';
 /** This tab, for the server: its writes are not reported back to it as changes in the vault (vaultwatch.js). */
 export const TAB = Math.random().toString(36).slice(2, 10);
 
+// Who hears of a call that failed (pagelog.js sends it to the app's log): one listener, told { method, url, status,
+// message }. A call to the log itself is never reported, so a log that fails cannot feed itself.
+let failed = null;
+export const onApiFailure = (fn) => { failed = fn; };
+const tell = (method, url, err) => {
+  if (failed && !url.startsWith('/api/log')) { try { failed({ method, url, status: err.status, message: err.message }); } catch { /* never */ } }
+};
+
 async function call(method, url, body, file = null, other = null) {
   // Every request names the vault this page shows (vault.js): the server never guesses it. `other` is another vault's id
   // (Settings → Vaults edits any of them).
@@ -27,6 +35,7 @@ async function call(method, url, body, file = null, other = null) {
     // No answer at all (the server stopped, the Mac asleep): say so, not the browser's "Failed to fetch".
     const err = new Error("Can't reach the app's server: is it running?");
     err.status = 0;
+    tell(method, url, err);
     throw err;
   }
   const data = await res.json().catch(() => ({}));
@@ -34,6 +43,7 @@ async function call(method, url, body, file = null, other = null) {
     const err = new Error(data.error || `${res.status} ${res.statusText}`);
     err.status = res.status; // a 409 means the file changed on disk: the caller decides what to offer
     err.data = data;
+    tell(method, url, err);
     throw err;
   }
   return data;
@@ -47,6 +57,9 @@ const commentRef = (id) => (typeof id === 'number' ? { index: id } : { id });
 export const api = {
   config: () => get('/api/config'),
   guide: () => get('/api/guide'), // docs/user-guide.md, for Settings → Documentation
+  // The app's log (tm/applog.py): its last entries for Settings → Diagnostics, and one error of the page (pagelog.js).
+  appLog: (limit = 200) => get(`/api/log?limit=${limit}`),
+  log: (entry) => post('/api/log', entry),
   saveConfig: (cfg) => post('/api/config', cfg),
   // The vault this page shows and whether its folder matches its structure; the fix the app may offer.
   vaultStatus: () => get('/api/vault/status'),

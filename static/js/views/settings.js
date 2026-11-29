@@ -3,7 +3,7 @@
 // one added or edited in its own dialog, views/vaults.js), Statuses (each type's statuses in the three groups,
 // views/statuses.js), Themes (how the app looks in this browser, views/themes.js), General (work kinds), Claude,
 // Agents, Maintenance, Keyboard (views/keyboard.js), Export (the system, the agents or a vault, as zips), Desktop app
-// and Documentation (the user guide, docs/user-guide.md). General, Claude and Agents are one config form: Save, at the
+// Diagnostics (the app's log, tm/applog.py) and Documentation (the user guide, docs/user-guide.md). General, Claude and Agents are one config form: Save, at the
 // foot of any of them, saves all three.
 import { scheduleList } from '../agentschedules.js';
 import { agentHref } from '../agentsmodel.js';
@@ -27,14 +27,15 @@ import { themesPanel } from './themes.js';
 import { vaultsSection } from './vaults.js';
 import { isTouch } from '../phone.js';
 import { versionLine } from '../appbuild.js';
+import { logText } from '../pagelog.js';
 
-const ALL_TABS = [['vaults', 'Vaults'], ['statuses', 'Statuses'], ['reminders', 'Reminders'], ['themes', 'Themes'], ['general', 'General'], ['claude', 'Claude'], ['agents', 'Agents'], ['maintenance', 'Maintenance'], ['keyboard', 'Keyboard'], ['export', 'Export'], ['app', 'Desktop app'], ['documentation', 'Documentation']];
+const ALL_TABS = [['vaults', 'Vaults'], ['statuses', 'Statuses'], ['reminders', 'Reminders'], ['themes', 'Themes'], ['general', 'General'], ['claude', 'Claude'], ['agents', 'Agents'], ['maintenance', 'Maintenance'], ['keyboard', 'Keyboard'], ['export', 'Export'], ['app', 'Desktop app'], ['diagnostics', 'Diagnostics'], ['documentation', 'Documentation']];
 // The tabs only a computer has (features.js): a phone shows the others; Reminders goes with the vault's feature
 // (Settings → Vaults → Features). Keyboard only where there is one to speak of: a touch screen (phone.js) leaves it out.
 const TAB_FEATURE = { claude: 'terminal', agents: 'agents', export: 'export', app: 'server', reminders: 'reminders' };
 const tabs = () => ALL_TABS.filter(([key]) => (!TAB_FEATURE[key] || has(TAB_FEATURE[key])) && !(key === 'keyboard' && isTouch()));
 const NAV_ICONS = { vaults: 'folder', statuses: 'checklist', reminders: 'clock', general: 'sliders', maintenance: 'lifebuoy', themes: 'sun', keyboard: 'text',
-  claude: 'terminal', agents: 'bot', app: 'monitor', export: 'download', documentation: 'book' };
+  claude: 'terminal', agents: 'bot', app: 'monitor', diagnostics: 'alert', export: 'download', documentation: 'book' };
 const PHONE_NAV = '(max-width: 760px)';
 const onPhone = () => typeof matchMedia === 'function' && matchMedia(PHONE_NAV).matches;
 
@@ -140,6 +141,46 @@ function guidePanel() {
   return { el, load };
 }
 
+/** Settings → Diagnostics: the app's log (tm/applog.py) — what went wrong in the server and in this page, the app's
+ *  starts and stops —, its last entries newest first, with Copy; on a computer, where its file is. Read when shown. */
+function diagnosticsPanel() {
+  const lines = h('pre', { class: 'diag-log mono' });
+  const where = h('p', { class: 'muted' });
+  let entries = [];
+  // The clipboard API first; where it is refused (a web view, a page not focused), the text selected and copied the
+  // old way, and if even that is refused it stays selected to copy by hand.
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(logText(entries)); toast('Log copied'); return; } catch { /* below */ }
+    const range = document.createRange();
+    range.selectNodeContents(lines);
+    const sel = getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    let done = false;
+    try { done = document.execCommand('copy'); } catch { /* refused */ }
+    if (done) { sel.removeAllRanges(); toast('Log copied'); } else toast('The log is selected: copy it from there', true);
+  };
+  const body = h('div', {}, loadingLine('Reading the log…'));
+  const el = h('section', { class: 'group' },
+    h('header', {}, h('h3', {}, 'Log'),
+      h('div', { class: 'diag-actions' },
+        h('button', { class: 'btn small ghost', onclick: () => load() }, icon('refresh', 14), 'Refresh'),
+        h('button', { class: 'btn small', onclick: copy }, icon('copy', 14), 'Copy'))),
+    h('p', { class: 'muted' }, 'What went wrong in the app and in this page, and when the app started and stopped, newest first. Copy it to send it with a problem.'),
+    where, body);
+  const load = async () => {
+    let out;
+    try { out = await api.appLog(); } catch (e) { body.replaceChildren(h('p', { class: 'muted' }, `The log could not be read: ${e.message}`)); return; }
+    entries = out.entries || [];
+    where.replaceChildren(...(out.path && out.platform !== 'ios' ? ['Its file: ', h('span', { class: 'mono diag-path' }, out.path)] : []));
+    where.hidden = !where.childNodes.length;
+    const note = out.error ? h('p', { class: 'muted' }, `The log is not being written: ${out.error}`) : null;
+    lines.textContent = logText(entries);
+    body.replaceChildren(...[note, entries.length ? lines : emptyLine('Nothing in the log yet.')].filter(Boolean));
+  };
+  return { el, load };
+}
+
 /** Settings → Desktop app: the server this page talks to — the installed app (started on demand) or one started by hand —
  *  and stopping or restarting it. */
 function appPanel() {
@@ -191,6 +232,7 @@ export function mount(root, param) {
   const exportsTab = exportPanel();
   const appTab = appPanel();
   const guideTab = guidePanel();
+  const diagTab = diagnosticsPanel();
   const statusesTab = statusPanel();
   const schedTab = schedulesPanel();
   const remindersTab = remindersPanel();
@@ -342,7 +384,7 @@ export function mount(root, param) {
       const keyboard = [h('p', { class: 'muted' }, 'Every key the app answers. ', h('kbd', {}, '?'), ' shows this list on any page.'), keyboardPanel().el];
       const content = { vaults: vaultsTab, reminders: [remindersTab.el], general, claude, agents, maintenance, keyboard, export: [exportsTab.el], app: [appTab.el], statuses: [statusesTab.el],
         themes: [themesPanel().el],
-        documentation: [guideTab.el] };
+        diagnostics: [diagTab.el], documentation: [guideTab.el] };
       // The address follows the section without a hashchange (settingsNav): a remount would drop what is being typed.
       form.replaceChildren(nav = settingsNav(tabs().map(([key, label]) => ({ key, label, content: content[key] })), tab, (key) => {
         tab = key;
@@ -351,6 +393,7 @@ export function mount(root, param) {
         if (key === 'app') appTab.load();
         if (key === 'statuses') statusesTab.load();
         if (key === 'documentation') guideTab.load();
+        if (key === 'diagnostics') diagTab.load();
         if (key === 'agents') schedTab.load();
         if (key === 'reminders') remindersTab.load();
       }));
@@ -358,6 +401,7 @@ export function mount(root, param) {
       if (tab === 'app') appTab.load();
       if (tab === 'statuses') statusesTab.load();
       if (tab === 'documentation') guideTab.load();
+      if (tab === 'diagnostics') diagTab.load();
       if (tab === 'agents') schedTab.load();
       if (tab === 'reminders') remindersTab.load();
     },

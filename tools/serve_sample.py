@@ -83,6 +83,8 @@ def main():
     port = int(os.environ.get('TM_PORT') or DEFAULT_PORT)
     os.environ['TM_PORT'] = str(port)
     tmp = setup(port, legacy=args.legacy, filler=args.filler)
+    # Its log (tm/applog.py) beside the copy, never in the installed app's folder: a try's errors are not the app's.
+    os.environ.setdefault('TM_LOG_DIR', os.path.join(tmp, 'logs'))
     print(f'sample copy and its config.json in {tmp}', flush=True)
     server.main()
 
