@@ -48,30 +48,48 @@ TRANSITIONS = {
 HOLDABLE = {'initiative', 'story', 'support', 'hotfix', 'prd'}
 # What a serial project runs one at a time: the work itself, never the initiative that groups it.
 SERIAL = ('story', 'support', 'hotfix', 'prd')
-# What the vault's guide for agents says about the gates (tm/agentsmd.py, through codec.conditions): (types, what is
-# reached, what it takes). Most refusals are not an edge of TRANSITIONS but a condition of what is reached, so the
-# table of moves alone would tell an agent 1 of the 13 ways it can be refused (ANL-5294). Written here, next to the
-# checks they describe, and the types of a row come from the constants the check reads wherever there is one: a gate
-# changed below changes its line here (tests/test_agents_md.py holds the rest to the checks).
+# The gates an agent meets, one row each: (id, types, what is reached, what it takes). The id is what a vault's
+# `.task-manager/transitions.json` names in `gates_off` to turn that gate off there (STY-5353); the rest is what the
+# vault's guide for agents says (tm/agentsmd.py, through codec.conditions): most refusals are not an edge of
+# TRANSITIONS but a condition of what is reached, so the table of moves alone would tell an agent 1 of the 13 ways it
+# can be refused (ANL-5294). Written here, next to the checks they describe, and the types of a row come from the
+# constants the check reads wherever there is one: a gate changed below changes its line here (tests/test_agents_md.py
+# holds the rest to the checks, tests/test_gates_off.py each id to the one check it turns off). A row with no id is a
+# rule of the format, which binds everyone and cannot be turned off.
 _FRESH = 'ToDo, InProgress or Review, from Backlog, OnHold or Discarded'  # starting_work: new in WORK, old not in PASSED
-CONDITIONS = (
-    (tuple(sorted(HOLDABLE)), 'OnHold', 'from any open status, with `on_hold.why` and `on_hold.resume_when` (what brings it back)'),
-    (tuple(sorted({t for t, m in TRANSITIONS.items() if any('Discarded' in to for to in m.values())} | {'project'})),
+_WIDER = 'a wider `initiative_kind`'
+GATE_ROWS = (
+    ('on_hold_reason', tuple(sorted(HOLDABLE)), 'OnHold', 'from any open status, with `on_hold.why`'),
+    ('on_hold_resume', tuple(sorted(HOLDABLE)), 'OnHold', '`on_hold.resume_when` (what brings it back)'),
+    ('discard_reason', tuple(sorted({t for t, m in TRANSITIONS.items() if any('Discarded' in to for to in m.values())} | {'project'})),
      'Discarded', 'a `discard_reason`'),
-    (('hotfix',), 'InProgress', 'its `rollback_plan`'),
-    (('hotfix',), 'Done', 'its post-mortem: `postmortem` linked to an error record'),
-    (('initiative',), _FRESH,
-     'its `objective`; unless it is `simple`, its `size`, `regime`, `premise: verified` with `premise_verified` dated '
-     '"<YYYY-MM-DD> @ <sha>" (at most 14 days old, or its project\'s `premise_max_age_days`) and at least one story'),
-    (('initiative',), 'Review or Done', 'one that delivers, at least one story; every story closed (a `simple` one: every task)'),
-    (('story',), _FRESH,
+    ('hotfix_rollback', ('hotfix',), 'InProgress', 'its `rollback_plan`'),
+    ('hotfix_postmortem', ('hotfix',), 'Done', 'its post-mortem: `postmortem` linked to an error record'),
+    ('initiative_ready', ('initiative',), _FRESH, 'its `objective`; unless it is `simple`, its `size`, `regime` and at least one story'),
+    ('initiative_premise', ('initiative',), _FRESH,
+     'unless it is `simple`, `premise: verified` with `premise_verified` dated "<YYYY-MM-DD> @ <sha>" (at most 14 days '
+     'old, or its project\'s `premise_max_age_days`)'),
+    ('initiative_delivers', ('initiative',), 'Review or Done', 'one that delivers, at least one story'),
+    ('initiative_children', ('initiative',), 'Review or Done', 'every story closed (a `simple` one: every task)'),
+    ('story_ready', ('story',), _FRESH,
      'its initiative approved (ToDo or later, not OnHold), a written scenario under `## Acceptance criteria` '
      '(`- **WHEN** …`) and its `spec_impact` (the specs it changes, or `none: <why>`)'),
-    (SERIAL, 'InProgress', 'in a project with `execution_mode: serial`, nothing else of it in progress'),
-    (('spec',), 'active', 'valid requirements in its text'),
-    (('initiative',), 'a wider `initiative_kind`', 'a kind only widens (simple → product or system); in work, its `size`, '
-     '`regime` and verified premise; and no task of it open'),
+    ('serial', SERIAL, 'InProgress', 'in a project with `execution_mode: serial`, nothing else of it in progress'),
+    ('spec_active', ('spec',), 'active', 'valid requirements in its text'),
+    (None, ('initiative',), _WIDER, 'a kind only widens (simple → product or system)'),
+    ('initiative_widen_ready', ('initiative',), _WIDER, 'in work, its `size`, `regime` and verified premise'),
+    ('initiative_widen_tasks', ('initiative',), _WIDER, 'no task of it open'),
 )
+GATES = tuple(g for g, *_ in GATE_ROWS if g)  # the ids a vault may turn off
+CONDITIONS = tuple((ts, reached, needs) for _, ts, reached, needs in GATE_ROWS)
+
+
+def gates_off(store):
+    """The gates this store's vault turned off (Store.vault_gates_off: its transitions.json's `gates_off`, STY-5353);
+    none for a store that keeps no such list (a test's stand-in). Only an agent meets a gate, so only an agent's change
+    asks; the owner moves freely either way."""
+    off = getattr(store, 'vault_gates_off', None)
+    return off() if off else frozenset()
 
 
 def _today(stamp):
@@ -198,11 +216,12 @@ def on_update(store, it, values, r, stamp, by='agent'):
     /dev:* command); the owner, in the app, moves a status anywhere. The rest (a level that only goes up, a discarded
     support ticket's resolution) is everyone's."""
     t, f = it['type'], it['fields']
+    off = gates_off(store) if by == 'agent' else frozenset()
     if t == 'project':
         # The kind it said before kinds moved to initiatives is what its initiatives that say none read: kept as it is.
         if LEGACY_KIND_KEY in values and str(values[LEGACY_KIND_KEY] or '').strip() != str(f.get(LEGACY_KIND_KEY) or '').strip():
             raise _err(f'{LEGACY_KIND_KEY} is kept as it is: each initiative says its own kind ({KIND_KEY})')
-        _check_project_discard(values, f, by)
+        _check_project_discard(values, f, by, off)
         return _project_settings(values)
     if t == 'initiative' and KIND_KEY in values:  # what it is: only widened (simple → product or system)
         old, new = _kind(r, f).id, str(values[KIND_KEY] or '').strip()
@@ -218,7 +237,7 @@ def on_update(store, it, values, r, stamp, by='agent'):
         # Its story is NOT asked here, and cannot be: a story only hangs from an initiative that already delivers
         # (Store._check_initiative_has), so demanding one before widening would make widening impossible. What is
         # asked is the readiness that a simple one was excused from and that nothing will ask for again.
-        if by == 'agent' and KINDS[new].delivers and f.get('status') in PASSED:
+        if by == 'agent' and 'initiative_widen_ready' not in off and KINDS[new].delivers and f.get('status') in PASSED:
             eff = {**f, **values}
             lacks = [k for k in ('size', 'regime') if not eff.get(k)]
             if eff.get('premise') != 'verified':
@@ -230,7 +249,7 @@ def on_update(store, it, values, r, stamp, by='agent'):
         # those tasks would stop starting it and stop holding its close, though they still hang from it (SUP-5258).
         # Asked of the tasks by type, under the kind it has now: delivery_children_of reads the kind at the time of
         # asking, which is what this change is about to make wrong. The owner widens freely.
-        if by == 'agent' and KINDS[new].delivers and not KINDS[old].delivers:
+        if by == 'agent' and 'initiative_widen_tasks' not in off and KINDS[new].delivers and not KINDS[old].delivers:
             tasks = [i.get('ref') or i['key'] for i in store.items() if i['type'] == 'task'
                      and i['fields'].get('related_to') == it['key'] and i['fields'].get('status') not in CLOSED]
             if tasks:
@@ -246,20 +265,20 @@ def on_update(store, it, values, r, stamp, by='agent'):
             raise _err(f"a support ticket rises at most one level above where it was born ({f.get('level_base')})")
         values['due'] = due_for(r, f.get('project'), values['level'], f.get('due_from') or _today(stamp))
     new_status = values.get('status')
-    if by == 'agent' and t == 'spec' and new_status == 'active' and f.get('status') != 'active':
+    if by == 'agent' and 'spec_active' not in off and t == 'spec' and new_status == 'active' and f.get('status') != 'active':
         wrong = specs.problems(store.read(it['key'])['body'])
         if wrong:
             raise _err(f"a spec is active only with valid requirements: {'; '.join(wrong[:3])}")
     if new_status and new_status != f.get('status') and t in TRANSITIONS:
         if by == 'agent':
-            _check_transition(store, it, new_status, {**f, **values}, r)
+            _check_transition(store, it, new_status, {**f, **values}, r, off)
         if t == 'support' and new_status == 'Discarded':
             values.setdefault('disposition', 'discard')
             values.setdefault('resolution', 'discarded')
     return values
 
 
-def _check_project_discard(values, f, by):
+def _check_project_discard(values, f, by, off=frozenset()):
     """Discarding a project says why (SUP-408), and that is the only gate it gets.
 
     A project is NOT in `TRANSITIONS`, deliberately, so `_check_transition` — where the same gate lives for every
@@ -275,7 +294,7 @@ def _check_project_discard(values, f, by):
     not a property of one edge into it. Agents only, like every other gate here — the owner moves a status freely,
     and `1 → 2. ToDo` and `→ 7. Discarded` are the owner's calls.
     """
-    if by != 'agent' or values.get('status') != 'Discarded' or f.get('status') == 'Discarded':
+    if by != 'agent' or 'discard_reason' in off or values.get('status') != 'Discarded' or f.get('status') == 'Discarded':
         return
     if not str({**f, **values}.get('discard_reason') or '').strip():
         raise _err('discarding needs a discard reason')
@@ -313,25 +332,34 @@ def starting_work(old, new):
     return new in WORK and old not in PASSED
 
 
-def _check_transition(store, it, new, f, r):
+def moves_of(store, t):
+    """{from: {to…}}: the moves of type `t` in this store's vault — its own `.task-manager/transitions.json` over
+    TRANSITIONS (Store.vault_transitions, STY-5352); a store that keeps none (a test's stand-in), TRANSITIONS."""
+    own = getattr(store, 'vault_transitions', None)
+    return (own() if own else TRANSITIONS).get(t) or {}
+
+
+def _check_transition(store, it, new, f, r, off=frozenset()):
+    """An agent's move: the vault's table of moves (moves_of), then every gate of what is reached that the vault has
+    not turned off (`off`, gates_off: each check names its id from GATE_ROWS)."""
     t, old = it['type'], it['fields'].get('status') or 'Backlog'
-    allowed = TRANSITIONS[t].get(old, set())
+    allowed = moves_of(store, t).get(old, set())
     if new == 'OnHold' and old in OPEN and t in HOLDABLE:
         hold = f.get('on_hold') if isinstance(f.get('on_hold'), dict) else {}
-        if not str(hold.get('why') or '').strip():
+        if 'on_hold_reason' not in off and not str(hold.get('why') or '').strip():
             raise _err('putting it on hold needs a reason: fill in On hold → why')
         # And what brings it back (SUP-5309): a pause nobody knows how to end is a discard that does not say so.
         # The convention asked for it and nothing checked it, so 0 of 20 paused tickets carried one.
-        if not str(hold.get('resume_when') or '').strip():
+        if 'on_hold_resume' not in off and not str(hold.get('resume_when') or '').strip():
             raise _err('putting it on hold needs what brings it back: fill in On hold → resume when')
         return
     if new not in allowed:
         raise _err(f'a {t} cannot go from {old} to {new} (from {old}: {", ".join(sorted(allowed)) or "nowhere"})')
-    if new == 'Discarded' and not str(f.get('discard_reason') or '').strip():
+    if new == 'Discarded' and 'discard_reason' not in off and not str(f.get('discard_reason') or '').strip():
         raise _err('discarding needs a discard reason')
-    if t == 'hotfix' and new == 'InProgress' and not str(f.get('rollback_plan') or '').strip():
+    if t == 'hotfix' and new == 'InProgress' and 'hotfix_rollback' not in off and not str(f.get('rollback_plan') or '').strip():
         raise _err('a hotfix needs its rollback plan before work starts')
-    if t == 'hotfix' and new == 'Done' and not f.get('postmortem'):
+    if t == 'hotfix' and new == 'Done' and 'hotfix_postmortem' not in off and not f.get('postmortem'):
         raise _err('a hotfix closes with its post-mortem: link the error record (Post-mortem)')
     if t == 'initiative' and starting_work(old, new):  # what its kind has of it: a simple one, only its objective
         kind = _kind(r, f)
@@ -341,25 +369,25 @@ def _check_transition(store, it, new, f, r):
         missing = [key for key in ('objective', 'size', 'regime') if not kind.hides('initiative', key) and not f.get(key)]
         if kind.delivers and not stories_of(store, it['key']):
             missing.append('at least one story')
-        if missing:
+        if missing and 'initiative_ready' not in off:
             raise _err(f"an initiative is ready ({new}) only with {', '.join(missing)}")
-        if not kind.hides('initiative', 'premise'):
+        if not kind.hides('initiative', 'premise') and 'initiative_premise' not in off:
             _check_premise(f, r, new)
     if t == 'initiative' and new in ('Review', 'Done'):
         kind = _kind(r, f)
         children = delivery_children_of(store, it['key'], kind)
         # One that delivers and has delivered nothing has not finished (SUP-5258, ANL-5297 option 1): approved as a
         # `simple` and widened afterwards, it was never asked for a story, and with none open nothing below held it.
-        if kind.delivers and not children:
+        if kind.delivers and not children and 'initiative_delivers' not in off:
             raise _err(f'an initiative that delivers closes ({new}) with at least one story: it has none')
         open_ = [c['key'] for c in children if c['fields'].get('status') not in CLOSED]
-        if open_:
+        if open_ and 'initiative_children' not in off:
             what = 'stories' if kind.delivers else 'tasks'
             raise _err(f"an initiative closes with its {what}: {', '.join(open_)} still open")
-    if t == 'story' and starting_work(old, new):
+    if t == 'story' and starting_work(old, new) and 'story_ready' not in off:
         ini = next((i for i in store.items() if i['key'] == f.get('related_to') and i['type'] == 'initiative'), None)
         _check_story_ready(f, ini, store.read(it['key'])['body'], new)  # the body as saved: a status changes on its own
-    if new == 'InProgress' and t in SERIAL:
+    if new == 'InProgress' and t in SERIAL and 'serial' not in off:
         p = _project(r, f.get('project'))
         if p.get('execution_mode') == 'serial' and delivers(store, r, f.get('project')):
             busy = [i for i in store.items() if i['key'] != it['key'] and i['fields'].get('project') == f.get('project')

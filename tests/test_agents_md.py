@@ -126,6 +126,15 @@ class GatesTest(GuideBase):
         self.assertEqual(set(by['Discarded']), discardable | {'project'})
         self.assertEqual(next(ts for ts, r, n in rules.CONDITIONS if 'serial' in n), rules.SERIAL)
 
+    def test_the_moves_published_are_the_vault_s_own(self):
+        """STY-5352: with a transitions.json, the table says this vault's moves, not the factory's."""
+        with open(self.path('.task-manager/transitions.json'), 'w', encoding='utf-8') as f:
+            json.dump({'transitions': {'support': {'ToDo': ['InProgress', 'Backlog', 'Discarded', 'Review']}}}, f)
+        moves = self.section(agentsmd.render(self.s.agents_info()), '## Moves between statuses')
+        row = next(ln for ln in moves.splitlines() if ln.startswith('| `support` |'))
+        self.assertIn('ToDo → Backlog, Discarded, InProgress, Review', row)
+        self.assertIn('Backlog → Discarded, InProgress, ToDo', row)  # a row not given stays the factory's
+
     def test_a_type_turned_off_leaves_the_moves_and_the_conditions(self):
         s = Store(self.root, None, 'ticketing', enforce_structure=True, disabled_types=('hotfix',))
         text = agentsmd.render(s.agents_info())

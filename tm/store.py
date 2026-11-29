@@ -81,6 +81,7 @@ TENTATIVE = 'tentative'  # a work-log entry's `status` while it is only proposed
 META_DIR = '.task-manager'
 ORDER_FILE = '.order'  # in a Docs folder: its entries' names in the order dragged (Store.set_order)
 STATUSES_FILE = 'statuses.json'  # in META_DIR: how this vault arranged its types' statuses (TSK-037)
+TRANSITIONS_FILE = 'transitions.json'  # in META_DIR: this vault's moves over its structure's (STY-5352), and its gates off (STY-5353)
 DEFAULT_TEXTS_DIR = 'templates'  # in META_DIR: <type>.md, the body a new item of that type starts with (Projects)
 SKIP_DIRS = {'node_modules', '__pycache__', attachments.DIR, tm_comments.DIR}  # Attachments/, Comments/: files, never items
 # What "work on it with Claude" sends: the item as plain text. The user sees it in full before it goes out.
@@ -563,6 +564,8 @@ class Store:
         # Statuses); `base_structure` is it before that, what an arrangement is checked against.
         self.base_structure = self.full_structure.without(disabled_types)
         self.status_error = ''  # why statuses.json was set aside (shown in Settings), '' when it was not
+        self.transitions_error = ''  # why transitions.json was set aside (shown in Settings), '' when it was not
+        self._transitions_seen = None  # (the file's (inode, mtime, size), the table it was read over, (moves, gates off))
         self.structure = self._arranged(self.base_structure)
         self.folders = {**self.full_structure.default_folders, **(folders or {})}
         # The server's stores refuse to write items while the vault does not match its structure (see @writes); its
@@ -760,9 +763,11 @@ class Store:
         has on: {transitions: {type: {from: [to…]}}, conditions: [(types, reached, needs)]}. {} when its codec keeps
         none (the folder-per-type structures): their guide says nothing of gates, as before."""
         codec = self.structure.codec
-        moves, conds = getattr(codec, 'transitions', None), getattr(codec, 'conditions', None)
-        if not moves:
+        if not getattr(codec, 'transitions', None):
             return {}
+        moves, off = self._vault_rules()  # this vault's moves and gates, not the factory's
+        rows = getattr(codec, 'gate_rows', None)
+        conds = [(ts, reached, needs) for g, ts, reached, needs in rows if g not in off] if rows else getattr(codec, 'conditions', None)
         on = self.structure.types
         return {'transitions': {t: {s: sorted(to) for s, to in moves[t].items()} for t in on if t in moves},
                 'conditions': [(tuple(t for t in ts if t in on), reached, needs) for ts, reached, needs in conds or ()
@@ -4210,6 +4215,7 @@ class Store:
         and any status items have that the type does not (written by hand, or left by an older arrangement)."""
         counts = self._status_counts()
         arranged = self.structure.status_config()['types']
+        self.vault_transitions()  # reads transitions.json again if it changed, so its error below is today's
         types = []
         for t in self.structure.types.values():
             if not t.statuses:
@@ -4220,6 +4226,7 @@ class Store:
                           'unknown': [{'name': k, 'count': v} for k, v in sorted(used.items()) if k not in t.statuses]})
         return {'types': types, 'colors': dict(self.structure.colors), 'groups': [list(g) for g in self.structure.public()['groups']],
                 'locked': self.structure.statuses_locked, 'structure': self.structure.label, 'error': self.status_error,
+                'transitions_error': self.transitions_error,
                 'saved': os.path.exists(self._statuses_path())}
 
     @writes
@@ -4281,6 +4288,91 @@ class Store:
                 if kept:
                     self.save_board(kept)
         return {**self.status_config(), 'moved': len(moves)}
+
+    # ── transitions: the moves this vault allows (STY-5352) ─────────────────
+    def _transitions_path(self):
+        return os.path.join(self.root, META_DIR, TRANSITIONS_FILE)
+
+    def vault_transitions(self):
+        """{type: {from: {to…}}}: the moves an agent may make here. The structure's (its codec's `transitions`), with this
+        vault's own over them from `.task-manager/transitions.json`, `{"transitions": {type: {from: [to…]}}}`: each row
+        given replaces that row of the type's table (an empty list is "nowhere"), the rows not given stay. Without the
+        file, the structure's table itself. How the file is read and set aside: `_vault_rules`."""
+        return self._vault_rules()[0]
+
+    def vault_gates_off(self):
+        """frozenset of the gates an agent does not meet in this vault: the file's `"gates_off": [id…]`, each id one of
+        the structure's (its codec's `gate_rows`, rules.GATES; STY-5353). Empty without the file, or with a file set
+        aside: every gate on."""
+        return self._vault_rules()[1]
+
+    def _vault_rules(self):
+        """(moves, gates off) from `.task-manager/transitions.json`, over the structure's. A file that cannot be read or is
+        not valid is set aside whole, with its reason in `transitions_error` (Settings → Statuses): the structure's moves
+        and every gate apply, never half of it. Read again whenever the file changes, so an edit by hand counts from the
+        next move."""
+        base = getattr(self.structure.codec, 'transitions', None) or {}
+        none = (base, frozenset())
+        path = self._transitions_path()
+        try:
+            st = os.stat(path)
+        except FileNotFoundError:
+            self.transitions_error = ''
+            return none
+        except OSError as e:
+            self.transitions_error = f'{META_DIR}/{TRANSITIONS_FILE} could not be read ({e}): the default moves are used, and every gate'
+            return none
+        seen = (st.st_ino, st.st_mtime_ns, st.st_size)
+        if self._transitions_seen and self._transitions_seen[0] == seen and self._transitions_seen[1] is base:
+            return self._transitions_seen[2]
+        try:
+            with open(path, encoding='utf-8') as f:
+                own, off = self._check_transitions(json.load(f), base)
+            rules, error = ({t: {**rows, **own.get(t, {})} for t, rows in base.items()}, off), ''
+        except (OSError, ValueError) as e:  # not JSON (a ValueError too), or not what the file must say
+            rules, error = none, f'{META_DIR}/{TRANSITIONS_FILE} is not valid ({e}): the default moves are used, and every gate'
+        self.transitions_error = error
+        self._transitions_seen = (seen, base, rules)
+        return rules
+
+    def _check_transitions(self, cfg, base):
+        """A transitions.json, checked whole: ({type: {from: {to…}}}, frozenset of gates off), or a ValueError saying the
+        first thing wrong. Only a type that has a table of moves can be given rows (any other moves freely, and a table
+        for it would say otherwise); every status named must be one the type has; every gate named must be one of the
+        structure's. A type turned off in this vault keeps its rows, for when it comes back. Both keys are optional."""
+        if not isinstance(cfg, dict):
+            raise ValueError('expected an object, {"transitions": {type: {from: [to, …]}}, "gates_off": [gate, …]}')
+        extra = sorted(set(cfg) - {'transitions', 'gates_off'})
+        if extra:
+            raise ValueError(f'{extra[0]} is not a key it knows (only "transitions" and "gates_off")')
+        gates = [g for g, *_ in getattr(self.structure.codec, 'gate_rows', None) or () if g]
+        off = cfg.get('gates_off', [])
+        if not isinstance(off, list) or not all(isinstance(g, str) for g in off):
+            raise ValueError('"gates_off" must be a list of gates')
+        wrong = [g for g in off if g not in gates]
+        if wrong:
+            raise ValueError(f'{wrong[0]} is not a gate (the gates: {", ".join(gates) or "none"})')
+        table = cfg.get('transitions', {})
+        if not isinstance(table, dict):
+            raise ValueError('"transitions" must be an object, {type: {from: [to, …]}}')
+        out = {}
+        for t, rows in table.items():
+            if t not in base:
+                has = ', '.join(sorted(base)) or 'none'
+                raise ValueError(f'{t} has no table of moves to change (the types that have one: {has})')
+            if not isinstance(rows, dict):
+                raise ValueError(f'{t}: expected {{from: [to, …]}}')
+            known = (self.structure if t in self.structure.types else self.full_structure).statuses_of(t)
+            for frm, tos in rows.items():
+                if frm not in known:
+                    raise ValueError(f'{t}: {frm} is not one of its statuses ({", ".join(known)})')
+                if not isinstance(tos, list) or not all(isinstance(to, str) for to in tos):
+                    raise ValueError(f'{t}: from {frm}, expected a list of statuses')
+                wrong = [to for to in tos if to not in known]
+                if wrong:
+                    raise ValueError(f'{t}: {wrong[0]} is not one of its statuses ({", ".join(known)})')
+                out.setdefault(t, {})[frm] = set(tos)
+        return out, frozenset(off)
 
     # ── board ────────────────────────────────────────────────────────────────
     def _board_path(self):

@@ -185,6 +185,7 @@ export function statusPanel() {
         h('strong', {}, 'Open'), ' is Not started and In progress; ', h('strong', {}, 'Closed'), ' is the last group: lists, the Board, Today, Week and the counts read them from here. A new item starts in the first status; closing one sets the first Closed status, reopening it the last Not started one. Colours are per status name. ',
         cfg.locked ? `${cfg.structure} fixes the statuses' names and order (they are its file format): here you change their colour, and move them between Not started and In progress.` : 'Renaming a status takes its items with it.'),
       cfg.error ? h('p', { class: 'small warn' }, cfg.error) : null,
+      cfg.transitions_error ? h('p', { class: 'small warn' }, cfg.transitions_error) : null, // a vault's own moves set aside (STY-5352)
       ...cfg.types.map(typeEl),
       h('div', { class: 'row save-bar' },
         h('button', { class: 'btn ghost', onclick: () => load() }, 'Discard changes'),

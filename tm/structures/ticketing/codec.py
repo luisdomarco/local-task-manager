@@ -479,6 +479,7 @@ class TicketingCodec:
     # status takes. Read through getattr, so a structure whose codec has neither publishes nothing of it.
     transitions = rules.TRANSITIONS
     conditions = rules.CONDITIONS
+    gate_rows = rules.GATE_ROWS  # (id, types, reached, needs): what a vault's gates_off can turn off (STY-5353)
 
 
 def fill(text, variables):

@@ -465,6 +465,89 @@ class RulesTest(TicketingBase):
         self.assertTrue(self.s.check()['ok'], self.s.check())
 
 
+class VaultTransitionsTest(TicketingBase):
+    """STY-5352: a vault's allowed moves come from its own `.task-manager/transitions.json`, over rules.TRANSITIONS."""
+
+    OWN = {'transitions': {'support': {'ToDo': ['InProgress', 'Backlog', 'Discarded', 'Review']}}}
+
+    def own(self, cfg):
+        write(self.root, '.task-manager/transitions.json', cfg if isinstance(cfg, str) else json.dumps(cfg))
+
+    def support_in_todo(self, s=None):
+        s = s or self.s
+        sup = s.create('support', 'Algo', {'project': 'HB'})
+        return s.update(sup['id'], {'status': 'ToDo'})
+
+    def test_without_the_file_every_move_is_today_s(self):
+        self.assertIs(self.s.vault_transitions(), rules.TRANSITIONS)
+        sup = self.support_in_todo()
+        with self.assertRaises(StoreError) as cm:
+            self.s.update(sup['id'], {'status': 'Review'})
+        self.assertIn('cannot go from ToDo to Review', str(cm.exception))
+        self.assertEqual(self.s.status_config()['transitions_error'], '')
+
+    def test_a_vault_s_own_move_passes_there_and_only_there(self):
+        self.own(self.OWN)
+        sup = self.support_in_todo()
+        self.assertEqual(self.s.update(sup['id'], {'status': 'Review'})['fields']['status'], 'Review')
+        # A row given replaces that row only: the rest of the support's table, and every other type's, stay.
+        other = self.s.create('support', 'Otro', {'project': 'HB'})
+        with self.assertRaises(StoreError):
+            self.s.update(other['id'], {'status': 'Done'})  # Backlog → Done is still not a move
+        self.assertEqual(self.s.vault_transitions()['story'], rules.TRANSITIONS['story'])
+        # Another vault, with no file of its own, still refuses it.
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for d in ROOT_FOLDERS:
+            os.makedirs(os.path.join(tmp.name, d))
+        write(tmp.name, '.task-manager/ids.json', '{}\n')
+        s2 = Store(tmp.name, structure='ticketing', enforce_structure=True)
+        s2.create('project', 'Internal Tools', {'project_key': 'HB', 'project_kind': 'system'})
+        sup2 = self.support_in_todo(s2)
+        with self.assertRaises(StoreError):
+            s2.update(sup2['id'], {'status': 'Review'})
+
+    def test_a_bad_file_is_set_aside_whole_with_its_reason(self):
+        bad = {
+            'not JSON': ('{"transitions": {', 'not valid'),
+            'a status the type does not have': ({'transitions': {'support': {'ToDo': ['Review', 'Shipped']}}}, 'Shipped is not one of its statuses'),
+            'a from status it does not have': ({'transitions': {'support': {'Limbo': ['Review']}}}, 'Limbo is not one of its statuses'),
+            'a type with no table': ({'transitions': {'task': {'Backlog': ['Done']}}}, 'task has no table of moves'),
+            'a key it does not know': ({'transitions': {}, 'gates': []}, 'gates is not a key it knows'),
+            'a row that is not a list': ({'transitions': {'support': {'ToDo': 'Review'}}}, 'expected a list of statuses'),
+        }
+        for what, (cfg, says) in bad.items():
+            with self.subTest(what):
+                # A valid row next to the wrong one: none of it applies, so the file is never half applied.
+                if isinstance(cfg, dict) and isinstance(cfg.get('transitions'), dict):
+                    cfg = {**cfg, 'transitions': {'story': {'Backlog': ['Discarded']}, **cfg['transitions']}}
+                self.own(cfg)
+                self.assertIs(self.s.vault_transitions(), rules.TRANSITIONS)
+                err = self.s.status_config()['transitions_error']
+                self.assertIn('transitions.json is not valid', err)
+                self.assertIn(says, err)
+                self.assertIn('the default moves are used', err)
+                sup = self.support_in_todo()
+                with self.assertRaises(StoreError):
+                    self.s.update(sup['id'], {'status': 'Review'})
+
+    def test_an_edit_by_hand_counts_from_the_next_move(self):
+        sup = self.support_in_todo()
+        with self.assertRaises(StoreError):
+            self.s.update(sup['id'], {'status': 'Review'})
+        self.own(self.OWN)  # the same Store, as the server's: no restart
+        self.assertEqual(self.s.update(sup['id'], {'status': 'Review'})['fields']['status'], 'Review')
+        os.remove(os.path.join(self.root, '.task-manager', 'transitions.json'))
+        self.assertIs(self.s.vault_transitions(), rules.TRANSITIONS)
+
+    def test_the_owner_still_moves_freely(self):
+        self.own({'transitions': {'support': {'Backlog': []}}})  # an agent's support goes nowhere from Backlog here
+        sup = self.s.create('support', 'Algo', {'project': 'HB'})
+        with self.assertRaises(StoreError):
+            self.s.update(sup['id'], {'status': 'ToDo'})
+        self.assertEqual(self.s.update(sup['id'], {'status': 'ToDo'}, by='owner')['fields']['status'], 'ToDo')
+
+
 class StartingWorkTest(unittest.TestCase):
     """The gate's condition on its own (rules.starting_work): which moves begin work and so ask for readiness."""
 
