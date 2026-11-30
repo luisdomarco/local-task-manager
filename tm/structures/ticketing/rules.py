@@ -85,7 +85,11 @@ GATE_ROWS = (
      '(`- **WHEN** …`) and its `spec_impact` (the specs it changes, or `none: <why>`)'),
     ('serial', SERIAL, 'InProgress', 'in a project with `execution_mode: serial`, nothing else of it in progress'),
     ('spec_active', ('spec',), 'active', 'valid requirements in its text'),
-    (None, ('initiative',), _WIDER, 'a kind only widens (simple → product or system)'),
+    # The invariant, not one of its three edges: `product` and `system` deliver alike, so they interchange, and
+    # what cannot be undone is going back to simple. Enumerating `simple → …` read as the whole list and said
+    # `system → product` was refused, which the engine accepts (SUP-5378). `rules.py`'s own refusal below
+    # already names the reason; this row now agrees with it.
+    (None, ('initiative',), _WIDER, 'a kind only widens: never back to simple (product ↔ system interchange)'),
     ('initiative_widen_ready', ('initiative',), _WIDER, 'in work, its `size`, `regime` and verified premise'),
     ('initiative_widen_tasks', ('initiative',), _WIDER, 'no task of it open'),
 )
@@ -224,7 +228,7 @@ def on_update(store, it, values, r, stamp, by='agent'):
             _check_transition(store, it, new_status, {**f, **values}, r, off)
         _check_project_discard(values, f, by, off)
         return _project_settings(values)
-    if t == 'initiative' and KIND_KEY in values:  # what it is: only widened (simple → product or system)
+    if t == 'initiative' and KIND_KEY in values:  # what it is: only widened, never back to simple
         old, new = _kind(r, f).id, str(values[KIND_KEY] or '').strip()
         if new not in KINDS:
             raise _err(f"{KIND_KEY} must be {' or '.join(KINDS)}")

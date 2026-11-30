@@ -214,6 +214,9 @@ class GuideConditionsTest(GatesOffBase):
         for gate, needs in rows.items():
             (self.assertNotIn if gate in off else self.assertIn)(agentsmd._cell(needs), conds, gate)
         self.assertIn('a kind only widens', conds)  # a rule of the format, not a gate: always said
+        # And it says the invariant, not one of its three edges: enumerating `simple → …` read as the whole
+        # list, so an agent took `system → product` for refused while `widens` accepts it (SUP-5378).
+        self.assertIn('never back to simple', conds)
         every = self.section(agentsmd.render(self.vault().agents_info()), '### Conditions')
         for needs in rows.values():
             self.assertIn(agentsmd._cell(needs), every)
