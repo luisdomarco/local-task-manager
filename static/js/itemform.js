@@ -587,7 +587,7 @@ export function propField(b, p) {
     // new file keeps its template's value.
     const unpicked = b.creating && value === undefined && !!b.optional?.has(p.key);
     // One that only widens (an initiative's kind, `widens`): once made, its own kind and the wider ones (rules.js
-    // widensTo); one from before that says none shows the kind it reads (its project's).
+    // widensTo); one from before that says none shows the kind it reads, which is NEW_KIND.
     const was = p.widens && !b.creating ? value || kindOfBinding(b)?.id : null;
     const options = was ? p.options.filter(([v]) => widensTo(was).includes(v)) : p.options;
     const opts = [...(unpicked && options.every(([v]) => v) ? [[null, '—']] : []), ...options.map(([v, l]) => [v || null, l || '—'])];
