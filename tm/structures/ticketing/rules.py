@@ -55,7 +55,9 @@ TRANSITIONS = {
 # The types that keep a `discard_reason` (their fields, PROPS): only those are asked for one when discarded. A type
 # without the field (a prd, a goal) could never meet that gate.
 DISCARD_REASON_TYPES = frozenset(t for t, props in PROPS.items() if any(p.get('key') == 'discard_reason' for p in props))
-HOLDABLE = {'initiative', 'story', 'support', 'hotfix', 'prd'}
+# The types that can be put on hold: those that keep an `on_hold` map, derived like DISCARD_REASON_TYPES (SUP-5376: a list
+# by hand named hotfix and prd, which had no such field, so the hold gate asked them for what they could not carry).
+HOLDABLE = frozenset(t for t, props in PROPS.items() if any(p.get('key') == 'on_hold' for p in props))
 # What a serial project runs one at a time: the work itself, never the initiative that groups it.
 SERIAL = ('story', 'support', 'hotfix', 'prd')
 # The gates an agent meets, one row each: (id, types, what is reached, what it takes). The id is what a vault's

@@ -208,7 +208,7 @@ class LayoutTest(unittest.TestCase):
                                  ('Spec and release', 'spec_impact'), ('Spec and release', 'changelog_ref'),
                                  ('Paused or discarded', 'on_hold'), ('Paused or discarded', 'discard_reason')])
         # On hold's keys each a row under its own name (itemform.js propField, a map with key_labels), wherever it is.
-        for name in ('initiative', 'story', 'support'):
+        for name in ('initiative', 'story', 'support', 'hotfix', 'prd'):  # hotfix and prd since SUP-5376
             hold = next(p for p in types[name]['props'] if p['key'] == 'on_hold')
             self.assertEqual(hold['key_labels'], {'by': 'On hold by', 'why': 'Why on hold', 'resume_when': 'Resume when'}, name)
             self.assertEqual(sorted(hold['key_labels']), sorted(hold['keys']), name)

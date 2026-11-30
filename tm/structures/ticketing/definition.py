@@ -219,9 +219,12 @@ PROPS = {
                P(key='baseline', label='Baseline', kind='text', placeholder='<sha> it started from'),
                P(key='observation_window', label='Observation window', kind='text', placeholder='How long to watch it after release'),
                P(key='postmortem', label='Post-mortem', kind='link', types=['error']),
-               P(key='owner_review', label='Owner review', kind='text', placeholder='Who reviewed it, and when'), P(key='changelog_ref', label='Changelog', kind='text', placeholder='The changelog entry, or "none"')),
+               P(key='owner_review', label='Owner review', kind='text', placeholder='Who reviewed it, and when'), P(key='changelog_ref', label='Changelog', kind='text', placeholder='The changelog entry, or "none"'),
+               # The hold gate applies to a hotfix and a PRD as to the others, so each keeps what it asks for (SUP-5376):
+               # without the field the CLI refused `on_hold.why` and neither could ever be paused.
+               ON_HOLD),
     'prd': (P(key='supersedes', label='Supersedes', kind='link', types=['prd']),
-            P(key='superseded_by', label='Superseded by', kind='link', types=['prd'])),
+            P(key='superseded_by', label='Superseded by', kind='link', types=['prd']), ON_HOLD),
     'plan': (P(key='written', label='Written', kind='date'), P(key='base', label='Base', kind='text', placeholder='<branch> @ <sha>'),
              P(key='branch', label='Branch', kind='text', placeholder='feat/<topic>'), P(key='worktree', label='Worktree', kind='text', placeholder="The worktree's folder"),
              P(key='executor', label='Executor', kind='select', options=_opts('', 'claude', 'codex', 'owner')),
@@ -261,7 +264,8 @@ TABS = {
     'spec': {'delivery': ('synced_sha', 'synced_date')},
     'story': {'delivery': ('size', 'spec_impact', 'executor', 'branch', 'baseline', 'changelog_ref', 'on_hold', 'discard_reason'), 'hidden': ('plan', 'depends_on')},
     'support': {'delivery': ('executor', 'branch', 'baseline', 'subject_sha', 'changelog_ref', 'signature', 'should_have_caught', 'on_hold', 'discard_reason')},
-    'hotfix': {'delivery': ('executor', 'base_branch', 'branch', 'baseline', 'observation_window', 'owner_review', 'changelog_ref')},
+    'hotfix': {'delivery': ('executor', 'base_branch', 'branch', 'baseline', 'observation_window', 'owner_review', 'changelog_ref', 'on_hold')},
+    'prd': {'delivery': ('on_hold',)},
     'plan': {'delivery': ('base', 'branch', 'worktree', 'executor', 'verifier')},
     'analysis': {'delivery': ('base',)},
 }
