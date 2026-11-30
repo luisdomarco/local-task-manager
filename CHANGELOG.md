@@ -2,6 +2,10 @@
 
 All notable changes to this project are written down here. Versions follow [Semantic Versioning](https://semver.org).
 
+## [1.10.1] — 2026-11-30
+
+- A hotfix and a PRD can be put on hold: both now keep the On hold field (why, and what brings it back) that the pause asks for.
+
 ## [1.10.0] — 2026-11-29
 
 - An initiative's kind decides about itself only: every project takes support tickets and hotfixes, and keeps its own settings.
